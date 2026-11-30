@@ -130,13 +130,55 @@ test('finds an older exact event from a copied reference across projects', async
   await delay(150);
   expect(originalLookupRequests).toBe(1);
 
+  await page.evaluate(() => {
+    window.copiedText = [];
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+      writeText: async text => { window.copiedText.push(text); },
+    } });
+  });
+  await page.getByRole('button', { name: 'Copy reference' }).click();
+  expect(await page.evaluate(() => window.copiedText[0])).toBe(JSON.stringify(captured.reference));
+  await page.getByRole('button', { name: 'Copy JSON' }).click();
+  expect(JSON.parse(await page.evaluate(() => window.copiedText[1]))).toMatchObject({
+    project: 'browser-test', eventId: captured.reference.eventId, message: 'Original project error',
+  });
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', {
+    configurable: true, value: { writeText: async () => { throw new Error('Clipboard denied'); } },
+  }));
+  await page.getByRole('button', { name: 'Copy reference' }).click();
+  const manualReference = page.getByRole('textbox', { name: 'Error reference' });
+  await expect(manualReference).toHaveValue(JSON.stringify(captured.reference));
+  await manualReference.focus();
+  expect(await manualReference.evaluate(element => element.selectionEnd - element.selectionStart)).toBe(JSON.stringify(captured.reference).length);
+
   const otherReference = { project: 'other-test', eventId: captured.reference.eventId };
   await search.fill(JSON.stringify(otherReference));
   await expect(page.locator('.event-row')).toHaveCount(1);
   await expect(page.locator('.detail-lead h3')).toHaveText('Other project error with the same ID');
+  await expect(manualReference).toHaveCount(0);
+  await page.locator('.language-switcher select').selectOption('ko');
+  await expect(page.getByRole('button', { name: '오류 참조 복사' })).toBeVisible();
+  await page.locator('.language-switcher select').selectOption('en');
   expect(originalLookupRequests).toBe(1);
   expect(otherLookupRequests).toBe(1);
+
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', {
+    configurable: true, value: { writeText: () => new Promise((_resolve, reject) => { window.rejectOldClipboard = reject; }) },
+  }));
+  await page.getByRole('button', { name: 'Copy reference' }).click();
+  await search.fill(JSON.stringify(captured.reference));
+  await expect(page.locator('.detail-lead h3')).toHaveText('Original project error');
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', {
+    configurable: true, value: { writeText: async () => { throw new Error('Current clipboard denied'); } },
+  }));
+  await page.getByRole('button', { name: 'Copy reference' }).click();
+  await expect(manualReference).toHaveValue(JSON.stringify(captured.reference));
+  await page.evaluate(() => window.rejectOldClipboard(new Error('Old clipboard denied')));
+  await expect(manualReference).toHaveValue(JSON.stringify(captured.reference));
+  await search.fill(JSON.stringify(otherReference));
+  await expect(page.locator('.detail-lead h3')).toHaveText('Other project error with the same ID');
   await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole('button', { name: 'Copy reference' })).toBeVisible();
   await page.getByRole('button', { name: 'Back to list' }).click();
   await page.getByRole('button', { name: 'Refresh' }).click();
   await expect(page.locator('.detail-panel')).not.toHaveClass(/mobile-visible/);

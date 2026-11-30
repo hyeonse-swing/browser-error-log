@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { EVENT_LABELS, parseEventReference, type ErrorEventRecord, type EventFilter, type EventType } from '@ihyeon/browser-error-log-protocol';
+import { EVENT_LABELS, formatEventReference, parseEventReference, type ErrorEventRecord, type EventFilter, type EventType } from '@ihyeon/browser-error-log-protocol';
 import { eventDataSource, viewerConfig } from './data-source';
 import { Dashboard } from './Dashboard';
 import { LanguageSwitcher, useLocale } from '../../i18n/react';
@@ -96,16 +96,26 @@ export function App() {
   const [detailError, setDetailError] = useState('');
   const [detailLoading, setDetailLoading] = useState(false);
   const [mobileDetail, setMobileDetail] = useState(false);
-  const [copyState, setCopyState] = useState('');
+  const [copyState, setCopyState] = useState<{ event: string; status: string }>();
+  const [referenceCopy, setReferenceCopy] = useState<{ event: string; status: 'copied' | 'failed' }>();
   const [knownProjects, setKnownProjects] = useState<string[]>([]);
   const [knownEnvironments, setKnownEnvironments] = useState<string[]>([]);
   const [sourceMaps, setSourceMaps] = useState(emptySourceMaps);
   const sourceMapsRef = useRef(sourceMaps);
+  const referenceCopyAttempt = useRef(0);
+  const selectedEventKey = useRef(selectedId);
+  selectedEventKey.current = selectedId;
   const removalRevision = useRef(0);
   const loadMoreController = useRef<AbortController | null>(null);
   const previousCriteria = useRef<string | undefined>(undefined);
   const previousReferenceKey = useRef<string | undefined>(undefined);
   const openedReferenceKey = useRef<string | undefined>(undefined);
+
+  useEffect(() => {
+    referenceCopyAttempt.current++;
+    setReferenceCopy(undefined);
+    setCopyState(undefined);
+  }, [selectedId]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setQuery(search.trim()), 300);
@@ -262,14 +272,31 @@ export function App() {
   }, [cursor, filter, loadingMore]);
 
   async function copyEvent() {
-    if (!selected) return;
+    if (!selected || eventKey(selected) !== selectedId) return;
+    const event = selectedId;
     try {
       await navigator.clipboard.writeText(JSON.stringify(selected, null, 2));
-      setCopyState('Copied');
+      setCopyState({ event, status: 'Copied' });
     } catch {
-      setCopyState('Copy failed');
+      setCopyState({ event, status: 'Copy failed' });
     }
-    window.setTimeout(() => setCopyState(''), 2400);
+    window.setTimeout(() => setCopyState((current) => current?.event === event ? undefined : current), 2400);
+  }
+
+  async function copyReference() {
+    if (!selected || eventKey(selected) !== selectedId) return;
+    const reference = formatEventReference(selected);
+    if (!reference) return;
+    const event = selectedId;
+    const attempt = ++referenceCopyAttempt.current;
+    try {
+      await navigator.clipboard.writeText(reference);
+      if (selectedEventKey.current !== event || referenceCopyAttempt.current !== attempt) return;
+      setReferenceCopy({ event, status: 'copied' });
+    } catch {
+      if (selectedEventKey.current !== event || referenceCopyAttempt.current !== attempt) return;
+      setReferenceCopy({ event, status: 'failed' });
+    }
   }
 
   const clearFilters = () => {
@@ -336,11 +363,11 @@ export function App() {
         {!loading && events.length > 0 && !cursor && <div className="list-end">{t(locale, 'You reached the last event')} <span>{t(locale, '— END OF LOG')}</span></div>}
       </section>
 
-      <section className={`detail-panel ${mobileDetail ? 'mobile-visible' : ''}`} aria-label={t(locale, 'Event details')}><div className="panel-heading detail-heading"><div><span className="section-index">{t(locale, '02 / INSPECTOR')}</span><h2>{t(locale, 'Event details')}</h2></div>{selected && <button className="copy-button" type="button" onClick={copyEvent} title={t(locale, 'Copy event JSON')}><Icon name="copy" size={15}/>{t(locale, copyState || 'Copy JSON')}</button>}</div><button className="mobile-back" type="button" onClick={() => setMobileDetail(false)}><Icon name="arrow" size={17}/> {t(locale, 'Back to list')}</button>
+      <section className={`detail-panel ${mobileDetail ? 'mobile-visible' : ''}`} aria-label={t(locale, 'Event details')}><div className="panel-heading detail-heading"><div><span className="section-index">{t(locale, '02 / INSPECTOR')}</span><h2>{t(locale, 'Event details')}</h2></div>{selected && eventKey(selected) === selectedId && <div className="detail-copy-actions"><button className="copy-button" type="button" onClick={copyReference} aria-label={t(locale, 'Copy reference')}><Icon name="copy" size={15}/>{t(locale, 'Copy reference')}</button><button className="copy-button" type="button" onClick={copyEvent} title={t(locale, 'Copy event JSON')}><Icon name="copy" size={15}/>{t(locale, copyState?.event === selectedId ? copyState.status : 'Copy JSON')}</button></div>}</div><button className="mobile-back" type="button" onClick={() => setMobileDetail(false)}><Icon name="arrow" size={17}/> {t(locale, 'Back to list')}</button>
         {!selectedId && <div className="detail-empty"><span className="detail-empty-icon">↗</span><strong>{t(locale, 'Select an event')}</strong><p>{t(locale, 'Select an event from the list to')}<br/>{t(locale, 'see its details here.')}</p></div>}
         {selectedId && detailError && !selected && <div className="state-box state-error"><strong>{t(locale, 'Could not load event details')}</strong><span>{localizeError(locale, detailError)}</span><button type="button" onClick={() => { setSelectedId(undefined); window.setTimeout(() => setSelectedId(selectedId), 0); }}>{t(locale, 'Retry')}</button></div>}
         {selectedId && detailLoading && !selected && <div className="state-box"><span className="loading-mark"/>{t(locale, 'Loading event details')}</div>}
-        {selected && <div className="detail-content"><div className="detail-lead"><div className="detail-kind"><span className="error-square">!</span><span>{eventLabel(locale, selected.type)}</span><span className="detail-seq">#{selected.sequence}</span></div><h3>{selected.message}</h3><div className="detail-name">{selected.name || selected.type}</div></div>
+        {selected && <div className="detail-content">{referenceCopy && referenceCopy.event === selectedId && referenceCopy.event === eventKey(selected) && <div className="reference-copy-result" role="status">{referenceCopy.status === 'copied' ? t(locale, 'Reference copied') : <><p>{t(locale, 'Copy failed. Select the reference below.')}</p><textarea aria-label={t(locale, 'Error reference')} readOnly rows={2} value={formatEventReference(selected) ?? ''} onFocus={(event) => event.currentTarget.select()}/></>}</div>}<div className="detail-lead"><div className="detail-kind"><span className="error-square">!</span><span>{eventLabel(locale, selected.type)}</span><span className="detail-seq">#{selected.sequence}</span></div><h3>{selected.message}</h3><div className="detail-name">{selected.name || selected.type}</div></div>
           {detailError && <div className="detail-warning">{t(locale, 'Could not refresh event details:')} {localizeError(locale, detailError)}</div>}
           <div className="detail-block"><div className="block-title">{t(locale, 'Occurrence details')} <span>01</span></div><dl className="info-grid"><div><dt>{t(locale, 'Occurred at')}</dt><dd className="mono">{formatDate(selected.occurredAt, locale, true)}</dd></div><div><dt>{t(locale, 'Received at')}</dt><dd className="mono">{selected.receivedAt ? formatDate(selected.receivedAt, locale, true) : '—'}</dd></div><div><dt>{t(locale, 'Project')}</dt><dd>{selected.project}</dd></div><div><dt>{t(locale, 'Environment')}</dt><dd>{selected.environment}</dd></div><div><dt>{t(locale, 'Release')}</dt><dd className="mono">{selected.release || '—'}</dd></div><div><dt>{t(locale, 'Runtime')}</dt><dd>{selected.runtime}</dd></div><div><dt>{t(locale, 'Browser')}</dt><dd>{selected.browser || '—'}</dd></div><div><dt>SDK</dt><dd className="mono">{selected.sdkVersion}</dd></div></dl></div>
           <div className="detail-block"><div className="block-title">{t(locale, 'Location and identifiers')} <span>02</span></div><dl className="info-grid"><div className="wide"><dt>{t(locale, 'Page')}</dt><dd className="breakable">{selected.page}</dd></div><div className="wide"><dt>{t(locale, 'Event ID')}</dt><dd className="mono breakable">{selected.eventId}</dd></div><div><dt>{t(locale, 'View ID')}</dt><dd className="mono breakable">{selected.viewId}</dd></div><div><dt>{t(locale, 'Elapsed time')}</dt><dd className="mono">{numberText(locale, selected.elapsedMs)} ms</dd></div></dl></div>
