@@ -6,6 +6,8 @@ English | [한국어](README.ko.md)
 
 Capture browser failures on infrastructure you control. This project includes a framework-independent browser SDK, a React Error Boundary, a small self-hosted collector, and a viewer. A Node.js 24 process can persist events in SQLite and serve the viewer. You choose where records live, how long they remain, and who can read them. The public event types and transport hook also support a backend you own.
 
+Browser Error Log works standalone; when pairing it with other `@ihyeon` packages, see the [@ihyeon QA Suite compatibility hub](https://qa.hyeonse.dev/).
+
 The MIT-licensed browser SDK, React adapter, and protocol are published separately under the `@ihyeon` scope: [@ihyeon/browser-error-log](https://www.npmjs.com/package/@ihyeon/browser-error-log), [@ihyeon/browser-error-log-react](https://www.npmjs.com/package/@ihyeon/browser-error-log-react), and [@ihyeon/browser-error-log-protocol](https://www.npmjs.com/package/@ihyeon/browser-error-log-protocol). The original unscoped packages remain available; see the [release guide](docs/releasing.md) for the migration, verified releases, and publishing workflow. The collector and viewer run on your own infrastructure. The English/Korean language selector belongs to the viewer, demo, and install example built from this repository; installing the SDK alone does not add that UI to an app.
 
 ## Start with persistent storage
