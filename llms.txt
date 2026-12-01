@@ -7,3 +7,4 @@ Self-hostable browser error collection. Read the installed package version and d
 - [Browser integration reference](skills/browser-error-log/references/integration.md): presets, lifecycle and verification.
 - [Collector contract](skills/browser-error-log/references/collector.md): batch acknowledgement and protocol boundaries.
 - [Preset performance report](docs/preset-performance-2026-11-17.ko.md): synthetic 0.2.13 CPU, heap, RSS and payload measurements.
+- [@ihyeon QA Suite compatibility hub](https://qa.hyeonse.dev/): standalone usage and optional package pairing across all six `@ihyeon` npm packages.
