@@ -1,12 +1,11 @@
 import type { ErrorEventRecord, EventFilter, EventPage, EventType } from '@ihyeon/browser-error-log-protocol';
-import { isBreadcrumbTrail } from '@ihyeon/browser-error-log-protocol';
+import { isBreadcrumbTrail, isEventType } from '@ihyeon/browser-error-log-protocol';
 
-const types = new Set<EventType>(['javascript', 'promise', 'react', 'console', 'http', 'network', 'resource', 'manual']);
 const runtimes = new Set(['browser', 'webview-ios', 'webview-android', 'unknown']);
 export function isEventRecord(value: unknown): value is ErrorEventRecord {
   if (!value || typeof value !== 'object') return false;
   const e = value as Record<string, unknown>;
-  if (e.schemaVersion !== 1 || !types.has(e.type as EventType) || !runtimes.has(e.runtime as string)) return false;
+  if (e.schemaVersion !== 1 || !isEventType(e.type) || !runtimes.has(e.runtime as string)) return false;
   for (const key of ['eventId', 'project', 'environment', 'release', 'sdkVersion', 'occurredAt', 'viewId', 'message', 'page']) {
     if (typeof e[key] !== 'string' || (e[key] as string).length > 8192) return false;
   }

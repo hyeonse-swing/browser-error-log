@@ -1,12 +1,11 @@
-import type { ErrorEventRecord, EventDataSource, EventFilter, EventPage, EventType, Runtime } from '@ihyeon/browser-error-log-protocol';
-import { isBreadcrumbTrail } from '@ihyeon/browser-error-log-protocol';
+import type { ErrorEventRecord, EventDataSource, EventFilter, EventPage, Runtime } from '@ihyeon/browser-error-log-protocol';
+import { isBreadcrumbTrail, isEventType } from '@ihyeon/browser-error-log-protocol';
 
 export const MAX_HISTORY_EVENTS = 10_000;
 export const MAX_IMPORT_BYTES = 10 * 1024 * 1024;
 
 const PAGE_SIZE = 100;
 const MAX_PAGES = 100;
-const eventTypes = new Set<EventType>(['javascript', 'promise', 'react', 'console', 'http', 'network', 'resource', 'manual']);
 const runtimes = new Set<Runtime>(['browser', 'webview-ios', 'webview-android', 'unknown']);
 const isoDate = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(Z|([+-])(\d{2}):(\d{2}))$/;
 
@@ -66,7 +65,7 @@ function optionalString(source: Record<string, unknown>, key: string, label: str
 function projectEvent(value: unknown, label: string): ErrorEventRecord {
   const raw = record(value, label);
   if (raw.schemaVersion !== 1) throw new Error(`${label}.schemaVersion must be 1.`);
-  if (!eventTypes.has(raw.type as EventType)) throw new Error(`${label}.type is invalid.`);
+  if (!isEventType(raw.type)) throw new Error(`${label}.type is invalid.`);
   if (!runtimes.has(raw.runtime as Runtime)) throw new Error(`${label}.runtime is invalid.`);
   const sequence = number(raw.sequence, `${label}.sequence`);
   const elapsedMs = number(raw.elapsedMs, `${label}.elapsedMs`);
@@ -84,7 +83,7 @@ function projectEvent(value: unknown, label: string): ErrorEventRecord {
     viewId: string(raw.viewId, `${label}.viewId`),
     sequence,
     elapsedMs,
-    type: raw.type as EventType,
+    type: raw.type,
     message: string(raw.message, `${label}.message`),
     page: string(raw.page, `${label}.page`),
     runtime: raw.runtime as Runtime,

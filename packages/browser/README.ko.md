@@ -95,6 +95,15 @@ if (eventId) {
 
 조회값은 `queued`, `in-flight`, `transport-accepted`, `beacon-queued`, 폐기 이유가 붙은 `dropped` 중 하나입니다. `unknown`은 기록이 꺼져 있거나 해당 클라이언트가 수락하지 않은 ID이거나 오래된 기록이 밀려난 경우입니다. 기본 한도는 `0`, 최대 `100`개이며 ID와 상태만 보관합니다. `transport-accepted`는 HTTP 2xx 또는 사용자 전송 함수의 완료, `beacon-queued`는 브라우저가 `sendBeacon()`을 수락했다는 뜻입니다. 저장 여부는 수집기에서 `(project, eventId)`로 확인하세요. `getDeliveryStatus()`는 `init()` 반환형 `BrowserErrorLogDeliveryClient`에 있으며 기존 클라이언트 인터페이스는 호환됩니다.
 
+한 번의 전송 결과를 요약하려면 `flushWithResult()`를 사용하세요.
+
+```ts
+const result = await errorLog.flushWithResult();
+// { accepted, dropped, pending, beaconQueued }
+```
+
+네 값은 이 전송이 시작되기 전 또는 진행 중에 큐에 수락된 이벤트를 중복 없이 분류합니다. 동시 호출자는 같은 결과를 받으며, 기존 `flush()`가 진행 중이어도 공유합니다. `accepted`는 HTTP 2xx 또는 사용자 전송 함수 완료, `beaconQueued`는 브라우저의 `sendBeacon()` 접수를 뜻하며 수집기 저장을 보장하지 않습니다. `dropped`에는 전송 실패·큐에서 밀림·클라이언트 종료가 포함됩니다. `pending`은 오프라인 등으로 전송이 끝난 시점에도 큐에 남은 건수입니다. 필터링·거부된 이벤트와 이전 전송의 이벤트는 포함하지 않습니다. 기본값인 `deliveryStatusLimit: 0`에서도 동작하며 기존 `flush(): Promise<void>`와 `BrowserErrorLogClient` 모형은 그대로 사용할 수 있습니다. `init()`의 확장 반환 타입은 `BrowserErrorLogFlushClient`입니다.
+
 선택적인 `@ihyeon/browser-error-log-react` 패키지는 Error Boundary를 제공합니다. 기본 SDK에는 React가 필요하지 않습니다. SSR에서 import·초기화할 수 있지만 서버 오류는 수집하지 않으므로 프레임워크의 브라우저/클라이언트 진입점에서 초기화하세요.
 
 실제 페이지에서 로드한 번들의 URL을 확인할 수 있으면 수동 오류, 연결된 원인 오류, React 스택에서 쿼리와 프래그먼트를 제거하면서 행·열을 보존합니다. 같은 번들 경로를 다시 배포할 때는 빌드마다 고유한 `release`를 지정하세요. [소스맵 등록과 원본 코드 확인](https://github.com/hyeonse-swing/browser-error-log/blob/main/docs/source-map-ci.md)
@@ -164,7 +173,7 @@ errorLog.clearBreadcrumbs(); // 새 흐름 시작; 이미 수집한 오류는 �
 
 클라이언트마다 최근 20개 작업을 UTF-8 JSON 기준 12,000바이트 안에서 유지합니다. 작업 추가만으로 별도 이벤트를 보내지 않으며 이후 오류에 오래된 순서의 복사본을 붙입니다. 각 작업에는 SDK가 만든 UTC 시각, 분류(기본 `manual`, 최대 40자), 메시지(최대 256자), 선택적인 단일 값 데이터(6개 키, 키 80자·문자열 값 200자)가 있습니다. 기존 민감 키·URL·텍스트 필터와 `beforeSend`가 적용되며 `event.breadcrumbs`를 수정하거나 제거할 수 있습니다. `clearBreadcrumbs()`는 이후 수집에 적용되고 `destroy()`도 로컬 작업 기록을 비웁니다.
 
-`init()`은 `BrowserErrorLogCaptureClient`, `BrowserErrorLogDiagnosticsClient`, `BrowserErrorLogBreadcrumbClient`, 원래 `BrowserErrorLogClient`를 확장한 `BrowserErrorLogDeliveryClient`의 하위 타입인 `BrowserErrorLogReferenceClient`를 반환합니다. 기존 클라이언트와 React Error Boundary 모형은 원래 인터페이스를 유지할 수 있습니다. 작업 기록·진단·전송 상태 메서드를 쓰는 클라이언트의 타입을 직접 선언할 때는 해당 확장 타입을 사용하세요.
+`init()`은 `BrowserErrorLogReferenceClient`, `BrowserErrorLogDeliveryClient`, `BrowserErrorLogCaptureClient`, `BrowserErrorLogDiagnosticsClient`, `BrowserErrorLogBreadcrumbClient`, 원래 `BrowserErrorLogClient`를 확장한 `BrowserErrorLogFlushClient`를 반환합니다. 기존 클라이언트와 React Error Boundary 모형은 원래 인터페이스를 유지할 수 있습니다. 작업 기록·진단·전송 상태·전송 결과 메서드를 쓰는 클라이언트의 타입을 직접 선언할 때는 해당 확장 타입을 사용하세요.
 
 뷰어는 두 오류 상세 화면에 이 기록을 표시하고 히스토리 JSON에도 보존합니다. 자체 호스팅 수집기·뷰어는 작업 기록 지원 버전(0.1.16부터)에서 이 선택 필드를 저장·표시합니다. 이전 수집기는 이벤트를 받아도 작업 기록을 생략할 수 있습니다. 자체 백엔드는 `@ihyeon/browser-error-log-protocol`의 `isBreadcrumbTrail`로 작업 기록을 검증할 수 있습니다.
 
@@ -398,7 +407,7 @@ const errorLog = init({
 
 ## 전달 제한
 
-기본 큐는 50건, flush 주기는 10초입니다. 배치는 최대 20건 또는 48,000바이트입니다. 각 시도는 5초 제한이고 재시도 가능한 실패는 최대 두 번 재시도합니다. `maxQueueSize`, `maxBatchSize`, `flushIntervalMs`, `transportTimeoutMs`는 정해진 범위 안에서 조정할 수 있습니다. 오프라인, 탭 종료, 버퍼 초과, 재시도 소진으로 이벤트가 유실될 수 있습니다. 영속 오프라인 큐나 정확히 한 번의 전달 보장은 없습니다.
+기본 큐는 50건, flush 주기는 10초입니다. 배치는 최대 20건 또는 48,000바이트입니다. 각 시도는 5초 제한이고 재시도 가능한 실패는 최대 두 번 재시도합니다. 기본 HTTP 전송에서 수집기가 429 또는 503과 `Retry-After`를 보내면 초 단위 값이나 HTTP 날짜가 가리키는 시점까지 기다린 뒤 재시도합니다. 값이 없거나 잘못됐으면 기존 250ms·500ms 간격을 적용합니다. `destroy()`로 대기를 취소할 수 있으며 대기 시간은 개별 전송의 제한 시간에 포함되지 않습니다. `maxQueueSize`, `maxBatchSize`, `flushIntervalMs`, `transportTimeoutMs`는 정해진 범위 안에서 조정할 수 있습니다. 오프라인, 탭 종료, 버퍼 초과, 재시도 소진으로 이벤트가 유실될 수 있습니다. 영속 오프라인 큐나 정확히 한 번의 전달 보장은 없습니다.
 
 문서를 떠나는 `window.pagehide`에서도 같은 한도의 beacon을 추가로 시도합니다. 기본 트리거는 계속 `visibilitychange`입니다. 두 경로는 기존 같은 Origin·쿼리 등이 없는 endpoint·기본 transport 조건, `pauseWhileOffline`, 최대 10건·24,000바이트 한도를 공유합니다. 브라우저가 수락한 후보만 큐에서 제거하므로 두 이벤트가 같은 수락 후보를 다시 보내지 않습니다. beacon이 거절되면 이벤트를 보관해 다시 시도할 수 있습니다. 뒤로/앞으로 가기 복원을 위해 문서를 캐시할 수 있는 경우에도 `pagehide`는 클라이언트를 종료하지 않으며, `destroy()`는 해당 리스너를 제거합니다.
 

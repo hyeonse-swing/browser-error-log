@@ -3,7 +3,7 @@ import { constants } from 'node:fs';
 import { lstat, open } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { extname, resolve, sep } from 'node:path';
-import type { EventFilter, EventType } from '@ihyeon/browser-error-log-protocol';
+import { isEventType, type EventFilter } from '@ihyeon/browser-error-log-protocol';
 import { isEventRecord } from '../../../apps/local-collector/store.ts';
 import { MAX_MANIFEST_BYTES, MAX_MAP_BYTES, canonicalAssetUrl, parseSourceMapManifest, type SourceMapManifest } from '../../../apps/viewer/src/source-map-manifest.ts';
 import { prepareSourceMap, SourceMapInputError } from '../../../apps/viewer/src/source-maps.ts';
@@ -14,7 +14,6 @@ const BODY_TIMEOUT_MS = 10_000;
 const SOURCE_MAP_BODY_TIMEOUT_MS = 30_000;
 const MAX_SOURCE_MAP_BODY_BYTES = 4 * Math.ceil(MAX_MAP_BYTES / 3) + MAX_MANIFEST_BYTES + 2048;
 const DETAIL_PREFIX = '/api/events/';
-const EVENT_TYPES = new Set<EventType>(['javascript', 'promise', 'react', 'console', 'http', 'network', 'resource', 'manual']);
 const MIME_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -172,20 +171,20 @@ function listFilter(url: URL): EventFilter {
   if ([...url.searchParams.keys()].some(key => !allowed.has(key))) throw new Error('Invalid request');
   const project = boundedParam(url, 'project', 64);
   const environment = boundedParam(url, 'environment', 128);
-  const type = boundedParam(url, 'type', 32);
+  const type = boundedParam(url, 'type', 32) || undefined;
   const query = boundedParam(url, 'query', 256);
   const from = boundedParam(url, 'from', 64);
   const to = boundedParam(url, 'to', 64);
   const cursor = boundedParam(url, 'cursor', 1024);
   const limit = boundedParam(url, 'limit', 3);
-  if ((type && !EVENT_TYPES.has(type as EventType)) ||
-      (from && !Number.isFinite(Date.parse(from))) || (to && !Number.isFinite(Date.parse(to))) ||
+  if (type !== undefined && !isEventType(type)) throw new Error('Invalid request');
+  if ((from && !Number.isFinite(Date.parse(from))) || (to && !Number.isFinite(Date.parse(to))) ||
       (from && to && Date.parse(from) > Date.parse(to)) ||
       (cursor !== undefined && (!cursor || !/^[A-Za-z0-9_-]+$/.test(cursor))) ||
       (limit !== undefined && !/^(?:[1-9]|[1-9]\d|100)$/.test(limit))) throw new Error('Invalid request');
   return {
     ...(project ? { project } : {}), ...(environment ? { environment } : {}),
-    ...(type ? { type: type as EventType } : {}), ...(query ? { query } : {}),
+    ...(type ? { type } : {}), ...(query ? { query } : {}),
     ...(from ? { from } : {}), ...(to ? { to } : {}),
     ...(cursor ? { cursor } : {}), ...(limit ? { limit: Number(limit) } : {}),
   };

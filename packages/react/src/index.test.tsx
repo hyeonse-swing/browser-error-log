@@ -14,12 +14,14 @@ it('shows only the current capture reference after retrying, without an onCaptur
   const rootNode = document.createElement('div');
   const root = createRoot(rootNode);
   let message = 'A';
+  let previousReset: (() => void) | undefined;
   const rendered: { message: string; eventId?: string; referenceText?: string }[] = [];
   function Child(): React.ReactNode { throw new Error(message); }
   vi.spyOn(console, 'error').mockImplementation(() => {});
   try {
     await act(async () => {
       root.render(<ErrorBoundary client={client} fallback={(error, reset, reference, referenceText) => {
+        if (error.message === 'A') previousReset = reset;
         rendered.push({ message: error.message, eventId: reference?.eventId, referenceText });
         return <button onClick={reset}>{reference?.eventId}</button>;
       }}><Child /></ErrorBoundary>);
@@ -34,6 +36,8 @@ it('shows only the current capture reference after retrying, without an onCaptur
     expect(second).not.toBe(first);
     expect(rendered.at(-1)?.referenceText).toBe(JSON.stringify({ project: 'support', eventId: second }));
     expect(rendered.some(frame => frame.message === 'B' && frame.eventId === first)).toBe(false);
+    await act(async () => { previousReset!(); });
+    expect(rootNode.textContent).toBe(second);
     await client.flush();
     expect(batches.flatMap(batch => batch.events).map(event => event.eventId)).toEqual([first, second]);
   } finally {
@@ -106,6 +110,39 @@ it('records a rendering error and renders then resets the fallback', async () =>
   } finally {
     await act(async () => { root.unmount(); });
     node.remove();
+    client.destroy();
+  }
+});
+
+it('retries a failed boundary on a new reset key and captures a new fault once', async () => {
+  const client = init({ project: 'navigation', transport: () => {} });
+  const onCapture = vi.fn();
+  const node = document.createElement('div');
+  const root = createRoot(node);
+  let faulty = true;
+  function Child() {
+    if (faulty) throw new Error('resource failed');
+    return <span>ready</span>;
+  }
+  const show = (key: string) => act(async () => {
+    root.render(<ErrorBoundary client={client} onCapture={onCapture} resetKey={key} fallback="failed"><Child /></ErrorBoundary>);
+  });
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    await show('A');
+    faulty = false;
+    await show('A');
+    expect(node.textContent).toBe('failed');
+    await show('B');
+    expect(node.textContent).toBe('ready');
+    faulty = true;
+    await show('B');
+    await show('C');
+    await show('C');
+    expect(onCapture).toHaveBeenCalledTimes(3);
+    expect(new Set(onCapture.mock.calls.map(([reference]) => reference.eventId)).size).toBe(3);
+  } finally {
+    await act(async () => { root.unmount(); });
     client.destroy();
   }
 });
