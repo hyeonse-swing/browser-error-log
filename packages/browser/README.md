@@ -95,6 +95,15 @@ if (eventId) {
 
 The lookup reports `queued`, `in-flight`, `transport-accepted`, `beacon-queued`, or `dropped` with a reason. `unknown` means tracking was disabled, the ID was not admitted to this client, or its entry aged out. The limit defaults to `0` and is capped at `100` recent IDs; only IDs and statuses are retained. `transport-accepted` means HTTP 2xx or a resolved custom transport, while `beacon-queued` means the browser accepted `sendBeacon()` work. Check the collector for `(project, eventId)` to confirm storage. `getDeliveryStatus()` is on the `init()` return type (`BrowserErrorLogDeliveryClient`); older client interfaces remain compatible.
 
+To summarize one flush, use `flushWithResult()`:
+
+```ts
+const result = await errorLog.flushWithResult();
+// { accepted, dropped, pending, beaconQueued }
+```
+
+The four counts are exclusive for events admitted before or during this shared flush. Concurrent callers receive the same result, including when a `flush()` is already running. `accepted` means HTTP 2xx or a resolved custom transport; `beaconQueued` means the browser accepted `sendBeacon()` work, not that the collector stored it. `dropped` includes delivery failure, queue eviction, and destruction. `pending` remains queued when the flush settles, such as while offline. Filtered or rejected captures and events from earlier flushes are excluded. This works with the default `deliveryStatusLimit: 0`; the existing `flush(): Promise<void>` and `BrowserErrorLogClient` mock contract remain unchanged. `init()` exposes the additive `BrowserErrorLogFlushClient` type.
+
 The optional `@ihyeon/browser-error-log-react` package provides an Error Boundary. The base SDK does not require React. Imports and initialization are safe during SSR but do not collect server-side errors; initialize in your framework's browser/client entry point.
 
 When the browser can confirm which bundle URL it loaded, manual, cause and React stacks retain line and column numbers as the SDK removes the query and fragment. Set a unique `release` for each build that reuses a bundle path. [Register source maps and inspect original code](https://github.com/hyeonse-swing/browser-error-log/blob/main/docs/source-map-ci.md)
@@ -164,7 +173,7 @@ errorLog.clearBreadcrumbs(); // start a new flow; captured errors keep their sna
 
 Each client keeps the latest 20 recorded steps, within a 12,000-byte UTF-8 JSON budget. Adding a step does not send a separate event; subsequent errors include an oldest-first snapshot. Steps have an SDK-generated UTC timestamp, a category (default `manual`, up to 40 characters), a message (up to 256 characters), and optional scalar data (six keys, 80 characters per key and 200 per string value). The existing sensitive-key, URL, and text filters apply; `beforeSend` can edit or remove `event.breadcrumbs`. `clearBreadcrumbs()` affects future captures, and `destroy()` also clears the local trail.
 
-`init()` returns `BrowserErrorLogReferenceClient`, which extends `BrowserErrorLogDeliveryClient`, `BrowserErrorLogCaptureClient`, `BrowserErrorLogDiagnosticsClient`, `BrowserErrorLogBreadcrumbClient`, and the original `BrowserErrorLogClient`. Existing clients and React Error Boundary mocks can keep their original interfaces; use the corresponding extended type when explicitly typing a client that calls breadcrumb, diagnostic, or delivery status methods.
+`init()` returns `BrowserErrorLogFlushClient`, which extends `BrowserErrorLogReferenceClient`, `BrowserErrorLogDeliveryClient`, `BrowserErrorLogCaptureClient`, `BrowserErrorLogDiagnosticsClient`, `BrowserErrorLogBreadcrumbClient`, and the original `BrowserErrorLogClient`. Existing clients and React Error Boundary mocks can keep their original interfaces; use the corresponding extended type when explicitly typing a client that calls breadcrumb, diagnostic, delivery status, or flush result methods.
 
 The viewer shows these steps in both error detail views and preserves them in history JSON. Use a collector and viewer with breadcrumb support (introduced in 0.1.16) to retain and display this optional field; older collectors may accept an event while omitting its breadcrumbs. Custom backends can validate the trail with `isBreadcrumbTrail` from `@ihyeon/browser-error-log-protocol`.
 
@@ -398,7 +407,7 @@ The existing byte budgets can make a batch smaller. A lifecycle beacon attempts 
 
 ## Delivery limits
 
-The default queue holds 50 events and flushes every 10 seconds. Batches contain up to 20 events or 48,000 bytes. Each attempt has a 5-second deadline; retryable failures get up to two retries. `maxQueueSize`, `maxBatchSize`, `flushIntervalMs`, and `transportTimeoutMs` are configurable within bounded ranges. These are best-effort limits: offline operation, tab closure, buffer overflow, or exhausted retries can lose events. There is no persistent offline queue or exactly-once guarantee.
+The default queue holds 50 events and flushes every 10 seconds. Batches contain up to 20 events or 48,000 bytes. Each attempt has a 5-second deadline; retryable failures get up to two retries. For the built-in HTTP transport, a 429 or 503 `Retry-After` header delays the next attempt by at least its stated seconds or HTTP date. Missing or invalid values use the usual 250 ms and 500 ms retry intervals. The delay can be cancelled by `destroy()`; it does not extend the per-attempt deadline. `maxQueueSize`, `maxBatchSize`, `flushIntervalMs`, and `transportTimeoutMs` are configurable within bounded ranges. These are best-effort limits: offline operation, tab closure, buffer overflow, or exhausted retries can lose events. There is no persistent offline queue or exactly-once guarantee.
 
 The SDK attempts the same bounded beacon on `window.pagehide` as a supplementary path when leaving a document. `visibilitychange` remains the primary trigger. Both paths share the existing same-origin, clean-endpoint, native-transport checks, `pauseWhileOffline` gate, and 10-event/24,000-byte limit. Only accepted candidates leave the queue, so the two events do not resend an already accepted candidate. A rejected beacon keeps its events available for another attempt. `pagehide` does not destroy the client, including when the browser may cache the document for back/forward navigation; `destroy()` removes its listener.
 

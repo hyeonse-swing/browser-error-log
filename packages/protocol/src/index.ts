@@ -75,7 +75,7 @@ export function getEventReference({ project, eventId }: EventReference): EventRe
 /** Read lookup fields from a JSON object or a single pasted JSON string. */
 export function parseEventReference(value: unknown): EventReference | undefined {
   try {
-    const input: unknown = typeof value === 'string' ? JSON.parse(value) : value;
+    const input: unknown = typeof value === 'string' ? JSON.parse(value.replace(/^\uFEFF/, '')) : value;
     if (!input || typeof input !== 'object' || Array.isArray(input)) return undefined;
     const project = Object.getOwnPropertyDescriptor(input, 'project')?.value;
     const eventId = Object.getOwnPropertyDescriptor(input, 'eventId')?.value;
@@ -113,3 +113,10 @@ export const EVENT_LABELS: Record<EventType, string> = {
   javascript: 'JavaScript', promise: 'Promise', react: 'React', console: 'Console',
   http: 'HTTP error', network: 'Network failure', resource: 'Resource failure', manual: 'Manual',
 };
+
+const eventTypes = new Set(Object.keys(EVENT_LABELS));
+
+/** Check the wire identifier before using an unknown value as an EventType. */
+export function isEventType(value: unknown): value is EventType {
+  return typeof value === 'string' && eventTypes.has(value);
+}

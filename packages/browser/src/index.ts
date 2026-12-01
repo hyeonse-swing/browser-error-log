@@ -1,4 +1,4 @@
-import { BREADCRUMB_LIMITS, getEventReference, type EventReference, type Breadcrumb, type ErrorEventRecord, type EventBatch, type EventType, type Runtime } from '@ihyeon/browser-error-log-protocol';
+import { BREADCRUMB_LIMITS, getEventReference, isEventType, type EventReference, type Breadcrumb, type ErrorEventRecord, type EventBatch, type EventType, type Runtime } from '@ihyeon/browser-error-log-protocol';
 
 export type { Breadcrumb, ErrorEventRecord, EventBatch, EventReference } from '@ihyeon/browser-error-log-protocol';
 export { formatEventReference } from '@ihyeon/browser-error-log-protocol';
@@ -125,15 +125,35 @@ export interface BrowserErrorLogReferenceClient extends BrowserErrorLogDeliveryC
   captureExceptionWithReference(error: unknown, extra?: CaptureExtra): EventReference | undefined;
 }
 
+export interface BrowserErrorLogFlushResult {
+  /** Accepted by a normal transport during this flush, without asserting collector persistence. */
+  accepted: number;
+  /** Admitted events dropped during this flush, including destruction. */
+  dropped: number;
+  /** Admitted events still queued when this flush settles, such as while offline. */
+  pending: number;
+  /** Accepted into the browser's beacon queue during this flush. */
+  beaconQueued: number;
+}
+
+export interface BrowserErrorLogFlushClient extends BrowserErrorLogReferenceClient {
+  /** Counts each admitted event once within the shared flush operation. */
+  flushWithResult(): Promise<BrowserErrorLogFlushResult>;
+}
+
 const MAX_BATCH_EVENTS = 20;
 const MAX_BATCH_BYTES = 48_000;
 const MAX_BEACON_EVENTS = 10;
 const MAX_BEACON_BYTES = 24_000;
 const RETRY_DELAYS_MS = [250, 500];
+const MAX_TIMER_DELAY_MS = 2_147_483_647;
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const IMF_DATE = /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), (\d{2}) ([A-Z][a-z]{2}) (\d{4}) (\d{2}):(\d{2}):(\d{2}) GMT$/;
+const RFC850_DATE = /^(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), (\d{2})-([A-Z][a-z]{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2}) GMT$/;
+const ASCTIME_DATE = /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun) ([A-Z][a-z]{2}) ([ \d]\d) (\d{2}):(\d{2}):(\d{2}) (\d{4})$/;
 const SENSITIVE_KEY = /(?:password|passwd|token|secret|authorization|cookie|session|api.?key|credential|bearer|private.?key)/i;
 const V8_NATIVE_FRAME = /^\s+at\s+.+ \((?:native|<anonymous>)\)\s*$/u;
 const V8_HTTP_FRAME = /^\s*at\s+(?:[^()\n]*\()?((?:https?):\/\/[^\s()]+):([1-9]\d*):([1-9]\d*)(\))?\s*$/u;
-const EVENT_TYPES = new Set<EventType>(['javascript', 'promise', 'react', 'console', 'http', 'network', 'manual', 'resource']);
 const RUNTIMES = new Set<Runtime>(['browser', 'webview-ios', 'webview-android', 'unknown']);
 let fallbackId = 0;
 
@@ -214,15 +234,51 @@ function eventFingerprint(event: ErrorEventRecord): string {
   ]);
 }
 
+function parseHttpDate(value: string): number | undefined {
+  const imf = IMF_DATE.exec(value);
+  const rfc850 = RFC850_DATE.exec(value);
+  const asctime = ASCTIME_DATE.exec(value);
+  if (!imf && !rfc850 && !asctime) return undefined;
+  const parts = asctime
+    ? [asctime[0], asctime[1], asctime[3], asctime[2], asctime[7], asctime[4], asctime[5], asctime[6]]
+    : (imf ?? rfc850)!;
+  const [, weekday, dayText, monthText, yearText, hourText, minuteText, secondText] = parts;
+  const month = MONTHS.indexOf(monthText!);
+  const parsed = Date.parse(asctime ? `${value} GMT` : value);
+  if (month < 0 || !Number.isFinite(parsed)) return undefined;
+  const date = new Date(parsed);
+  if (date.toUTCString().slice(0, 3) !== weekday!.slice(0, 3) ||
+      date.getUTCDate() !== Number(dayText) || date.getUTCMonth() !== month ||
+      date.getUTCFullYear() % (rfc850 ? 100 : 10_000) !== Number(yearText) ||
+      date.getUTCHours() !== Number(hourText) || date.getUTCMinutes() !== Number(minuteText) ||
+      date.getUTCSeconds() !== Number(secondText)) return undefined;
+  return parsed;
+}
+
+function retryAfterMilliseconds(value: string | null): number | undefined {
+  if (value === null) return undefined;
+  const text = value.trim();
+  let milliseconds: number;
+  if (/^\d+$/.test(text)) {
+    milliseconds = Number(text) * 1_000;
+  } else {
+    const date = parseHttpDate(text);
+    if (date === undefined) return undefined;
+    milliseconds = Math.max(0, date - Date.now());
+  }
+  return Number.isSafeInteger(milliseconds) && Number.isSafeInteger(Date.now() + milliseconds)
+    ? milliseconds : undefined;
+}
+
 class HttpDeliveryError extends Error {
-  constructor(readonly status: number) { super(`Collector responded ${status}`); }
+  constructor(readonly status: number, readonly retryAfterMs?: number) { super(`Collector responded ${status}`); }
 }
 
 class UrlSanitizationError extends Error {}
 
 class ContextResolutionError extends Error {}
 
-class Client implements BrowserErrorLogReferenceClient {
+class Client implements BrowserErrorLogFlushClient {
   private readonly active: boolean;
   private readonly endpoint?: string;
   private readonly options: BrowserErrorLogOptions;
@@ -258,6 +314,8 @@ class Client implements BrowserErrorLogReferenceClient {
   private readonly controllers = new Set<AbortController>();
   private interval?: ReturnType<typeof setInterval>;
   private flushing?: Promise<void>;
+  private flushResult?: Promise<BrowserErrorLogFlushResult>;
+  private flushCounts?: BrowserErrorLogFlushResult;
   private onlineFlushRequested = false;
   private sequence = 0;
   private inFlight = 0;
@@ -339,7 +397,7 @@ class Client implements BrowserErrorLogReferenceClient {
         if (this.seenErrors.has(error)) { this.deduplicated++; return; }
       }
       const fields = this.exceptionFields(error, nativeLocation);
-      const type = EVENT_TYPES.has(extra.type as EventType) ? extra.type! : 'manual';
+      const type = isEventType(extra.type) ? extra.type : 'manual';
       const event = this.makeEvent(type, fields.message, {
         name: fields.name,
         stack: fields.stack,
@@ -469,18 +527,40 @@ class Client implements BrowserErrorLogReferenceClient {
   flush(): Promise<void> {
     if (!this.active || this.destroyed) return Promise.resolve();
     if (this.flushing) return this.flushing;
+    const counts: BrowserErrorLogFlushResult = {
+      accepted: 0, dropped: 0, pending: this.queue.length, beaconQueued: 0,
+    };
+    this.flushCounts = counts;
     let startDrain!: (result: Promise<void>) => void;
     const drainResult = new Promise<void>(resolve => { startDrain = resolve; });
     // Publish the flush before drain can enter a synchronous transport callback.
     this.flushing = drainResult.finally(() => {
+      this.flushCounts = undefined;
       this.flushing = undefined;
+      this.flushResult = undefined;
       if (this.onlineFlushRequested) {
         this.onlineFlushRequested = false;
         if (!this.destroyed && this.queue.length && !this.isExplicitlyOffline()) void this.flush();
       }
     });
+    this.flushResult = this.flushing.then(() => Object.freeze({ ...counts }));
     startDrain(this.drain());
     return this.flushing;
+  }
+
+  flushWithResult(): Promise<BrowserErrorLogFlushResult> {
+    if (this.flushResult) return this.flushResult;
+    if (!this.active || this.destroyed) {
+      return Promise.resolve({ accepted: 0, dropped: 0, pending: 0, beaconQueued: 0 });
+    }
+    void this.flush();
+    return this.flushResult!;
+  }
+
+  private completeFlushEvent(outcome: 'accepted' | 'dropped' | 'beaconQueued', count = 1): void {
+    if (!this.flushCounts) return;
+    this.flushCounts.pending -= count;
+    this.flushCounts[outcome] += count;
   }
 
   destroy(): void {
@@ -504,6 +584,7 @@ class Client implements BrowserErrorLogReferenceClient {
       ? active.eventIds.filter(id => !active.beaconedIds.has(id) && !active.acceptedIds.has(id) && !active.failedIds.has(id)).length
       : this.inFlight;
     this.recordDrop('destroyed', this.queue.length + pending);
+    this.completeFlushEvent('dropped', this.flushCounts?.pending ?? 0);
     if (this.deliveryStatuses) {
       for (const [eventId, status] of this.deliveryStatuses) {
         if (status.state === 'queued' || status.state === 'in-flight') {
@@ -1024,7 +1105,7 @@ class Client implements BrowserErrorLogReferenceClient {
     const network = this.cleanNetwork(read(candidate, 'network'));
     return {
       ...base,
-      type: EVENT_TYPES.has(type as EventType) ? type as EventType : base.type,
+      type: isEventType(type) ? type : base.type,
       message: this.cleanText(read(candidate, 'message') ?? base.message, 1024),
       ...(name === undefined ? { name: base.name } : { name: this.cleanText(name, 100) }),
       ...(this.captureStack ? (stack === undefined ? { stack: undefined } : { stack: this.cleanStackText(stack, 4096) }) : {}),
@@ -1097,11 +1178,13 @@ class Client implements BrowserErrorLogReferenceClient {
     if (this.queue.length >= this.maxQueueSize) {
       const evicted = this.queue.shift()!;
       this.recordDrop('queueOverflow');
+      this.completeFlushEvent('dropped');
       if (this.deliveryStatuses) {
         this.setDeliveryStatus([evicted.eventId], { state: 'dropped', reason: 'queueOverflow' });
       }
     }
     this.queue.push(finalEvent);
+    if (this.flushCounts) this.flushCounts.pending++;
     this.admitDeliveryStatus(finalEvent.eventId);
     if (admittedAt !== undefined) this.admittedAt.push(admittedAt);
     if (fingerprint !== undefined && dedupeAt !== undefined) {
@@ -1122,6 +1205,7 @@ class Client implements BrowserErrorLogReferenceClient {
       if (!events.length && bytes + size > maxBytes) {
         const oversized = this.queue.shift()!;
         this.recordDrop('payloadTooLarge');
+        this.completeFlushEvent('dropped');
         if (this.deliveryStatuses) {
           this.setDeliveryStatus([oversized.eventId], { state: 'dropped', reason: 'payloadTooLarge' });
         }
@@ -1196,7 +1280,10 @@ class Client implements BrowserErrorLogReferenceClient {
         if (result === DESTROYED || this.destroyed) return;
         const active = this.activeBatch;
         for (const id of eventIds) {
-          if (!active?.beaconedIds.has(id) && !active?.acceptedIds.has(id)) this.sent++;
+          if (!active?.beaconedIds.has(id) && !active?.acceptedIds.has(id)) {
+            this.sent++;
+            this.completeFlushEvent('accepted');
+          }
           active?.acceptedIds.add(id);
         }
         this.setDeliveryStatus(eventIds, { state: 'transport-accepted' });
@@ -1212,6 +1299,9 @@ class Client implements BrowserErrorLogReferenceClient {
         const retryable = typeof status !== 'number' || status === 429 || status >= 500;
         if (!retryable || attempt === RETRY_DELAYS_MS.length) break;
         retryDelay = RETRY_DELAYS_MS[attempt];
+        if (error instanceof HttpDeliveryError && (status === 429 || status === 503)) {
+          retryDelay = Math.max(retryDelay, error.retryAfterMs ?? 0);
+        }
       } finally {
         if (timeoutHandle) clearTimeout(timeoutHandle);
         this.cancelWaits.delete(cancelForDestroy);
@@ -1242,6 +1332,7 @@ class Client implements BrowserErrorLogReferenceClient {
       const beaconedIds = this.activeBatch?.beaconedIds;
       const missing = eventIds.filter(id => !beaconedIds?.has(id));
       if (missing.length) this.recordDrop('deliveryError', missing.length);
+      if (missing.length) this.completeFlushEvent('dropped', missing.length);
       if (missing.length) {
         for (const id of missing) this.activeBatch?.failedIds.add(id);
         this.setDeliveryStatus(missing, { state: 'dropped', reason: 'deliveryError' });
@@ -1259,14 +1350,25 @@ class Client implements BrowserErrorLogReferenceClient {
       keepalive,
       signal,
     });
-    if (!response.ok) throw new HttpDeliveryError(response.status);
+    if (!response.ok) {
+      const retryAfter = response.status === 429 || response.status === 503
+        ? retryAfterMilliseconds(response.headers.get('Retry-After')) : undefined;
+      throw new HttpDeliveryError(response.status, retryAfter);
+    }
   }
 
   private wait(milliseconds: number): Promise<void> {
     return new Promise(resolve => {
+      const deadline = Date.now() + milliseconds;
+      let timer: ReturnType<typeof setTimeout>;
       const finish = () => { clearTimeout(timer); this.cancelWaits.delete(finish); resolve(); };
-      const timer = setTimeout(finish, milliseconds);
+      const schedule = () => {
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) finish();
+        else timer = setTimeout(schedule, Math.min(remaining, MAX_TIMER_DELAY_MS));
+      };
       this.cancelWaits.add(finish);
+      schedule();
     });
   }
 
@@ -1302,6 +1404,7 @@ class Client implements BrowserErrorLogReferenceClient {
         !active.beaconedIds.has(event.eventId) && !active.acceptedIds.has(event.eventId) && !active.failedIds.has(event.eventId)), events => {
         for (const event of events) active.beaconedIds.add(event.eventId);
         this.sent += events.length;
+        this.completeFlushEvent('beaconQueued', events.length);
         if (this.deliveryStatuses) this.setDeliveryStatus(events.map(event => event.eventId), { state: 'beacon-queued' });
       })) return;
       // Only drain events present at lifecycle entry; newly captured events
@@ -1309,6 +1412,7 @@ class Client implements BrowserErrorLogReferenceClient {
       sendSnapshot(this.queue.slice(), events => {
         this.queue.splice(0, events.length);
         this.sent += events.length;
+        this.completeFlushEvent('beaconQueued', events.length);
         if (this.deliveryStatuses) this.setDeliveryStatus(events.map(event => event.eventId), { state: 'beacon-queued' });
       });
     } catch { /* best effort only */ }
@@ -1634,6 +1738,6 @@ function installConsole(): Instrumentation {
   return { clients, cleanup() { if (console.error === wrapped) console.error = original; } };
 }
 
-export function init(options: BrowserErrorLogOptions): BrowserErrorLogReferenceClient {
+export function init(options: BrowserErrorLogOptions): BrowserErrorLogFlushClient {
   return new Client(options);
 }

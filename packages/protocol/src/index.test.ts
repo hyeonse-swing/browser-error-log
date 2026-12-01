@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BREADCRUMB_LIMITS, EVENT_LABELS, formatEventReference, isBreadcrumbTrail, parseEventReference, type Breadcrumb, type EventType } from './index';
+import { BREADCRUMB_LIMITS, EVENT_LABELS, formatEventReference, isBreadcrumbTrail, isEventType, parseEventReference, type Breadcrumb, type EventType } from './index';
 
 it('reads only the project and event ID from a support reference or v1 event', () => {
   for (const project of ['first', 'second']) {
@@ -7,6 +7,8 @@ it('reads only the project and event ID from a support reference or v1 event', (
     expect(parseEventReference({ schemaVersion: 1, ...ref, message: 'some details' })).toEqual(ref);
     expect(parseEventReference(ref)).toEqual(ref);
     expect(parseEventReference(JSON.stringify(ref))).toEqual(ref);
+    expect(parseEventReference('\uFEFF' + JSON.stringify(ref))).toEqual(ref);
+    expect(parseEventReference('\uFEFF\uFEFF' + JSON.stringify(ref))).toBeUndefined();
   }
   for (const value of [null, [], {}, { project: 'web' }, { project: '', eventId: 'id' },
     { project: 'web', eventId: '  ' }, { project: 1, eventId: 'id' },
@@ -81,4 +83,9 @@ describe('breadcrumb wire contract', () => {
     const getter = { ...entry(), get message(): never { throw new Error('unavailable'); } };
     expect(isBreadcrumbTrail([getter])).toBe(false);
   });
+});
+
+it('recognizes exactly the v1 event type identifiers', () => {
+  for (const type of Object.keys(EVENT_LABELS)) expect(isEventType(type)).toBe(true);
+  for (const value of [null, 0, {}, 'unknown', 'toString', 'HTTP']) expect(isEventType(value)).toBe(false);
 });

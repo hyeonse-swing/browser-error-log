@@ -39,6 +39,7 @@ function makeBatch(events: ErrorEventRecord[]): EventBatch {
 - `EventFilter` supports project, environment, type, text query, time range, cursor, and limit.
 - `EventPage` returns `events` and an optional `nextCursor`.
 - `EventDataSource` exposes `listEvents(filter, signal?)` and `getEvent(project, eventId, signal?)` for the viewer.
+- `isEventType(value)` narrows unknown input to a v1 `EventType`. Pasted event references accept one leading UTF-8 BOM.
 - `EVENT_LABELS` provides English display labels. The underlying event type identifiers stay unchanged.
 
 `Breadcrumb` describes optional `ErrorEventRecord.breadcrumbs`. `BREADCRUMB_LIMITS` and `isBreadcrumbTrail(value)` provide shared bounds and validation: at most 20 entries and 12,000 UTF-8 JSON bytes, canonical UTC `occurredAt` (`Date.toISOString()`), nonempty category/message (40/256 characters), and optional scalar `data` (six keys, key length 80, string length 200). Unknown breadcrumb properties, nested data, and non-finite numbers are rejected. Empty arrays are valid. Validation does not redact content; SDK filters or application-specific server controls handle removal.
