@@ -319,6 +319,7 @@ class Client implements BrowserErrorLogFlushClient {
   private onlineFlushRequested = false;
   private sequence = 0;
   private inFlight = 0;
+  private retryNotBefore = 0;
   private activeBatch?: { batch: EventBatch; eventIds: string[]; beaconedIds: Set<string>; acceptedIds: Set<string>; failedIds: Set<string> };
   private sent = 0;
   private dropped = 0;
@@ -1240,6 +1241,9 @@ class Client implements BrowserErrorLogFlushClient {
     let keepalive = true;
     let splitOnTooLarge = false;
     for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length && !this.destroyed; attempt++) {
+      const remainingDelay = this.retryNotBefore - Date.now();
+      if (remainingDelay > 0) await this.wait(remainingDelay);
+      if (this.destroyed) return;
       // pagehide can beacon part of a batch before a split child or retry
       // starts. Exclude those IDs before each attempt.
       const beaconedIds = this.activeBatch?.beaconedIds;
@@ -1296,6 +1300,9 @@ class Client implements BrowserErrorLogFlushClient {
         // A browser can reject keepalive before sending when another request
         // already occupies its quota. Use a regular fetch on the next attempt.
         if (!this.options.transport && typeof status !== 'number') keepalive = false;
+        if (error instanceof HttpDeliveryError && (status === 429 || status === 503) && error.retryAfterMs) {
+          this.retryNotBefore = Math.max(this.retryNotBefore, Date.now() + error.retryAfterMs);
+        }
         const retryable = typeof status !== 'number' || status === 429 || status >= 500;
         if (!retryable || attempt === RETRY_DELAYS_MS.length) break;
         retryDelay = RETRY_DELAYS_MS[attempt];
@@ -1373,7 +1380,7 @@ class Client implements BrowserErrorLogFlushClient {
   }
 
   private tryBeacon(backupInFlight = false): void {
-    if (this.destroyed || this.options.transport || !this.endpoint ||
+    if (this.destroyed || this.options.transport || !this.endpoint || this.retryNotBefore > Date.now() ||
         (!this.queue.length && !(backupInFlight && this.activeBatch)) || this.isExplicitlyOffline()) return;
     try {
       const url = new URL(this.endpoint);

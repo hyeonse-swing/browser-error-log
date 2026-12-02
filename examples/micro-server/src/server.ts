@@ -235,10 +235,6 @@ export function createMicroServer(config: MicroConfig, storage: MicroStorage): S
     void (async () => {
       const now = Date.now();
       if (now - windowStart >= 60_000) { windowStart = now; requests = 0; }
-      if (++requests > config.requestsPerMinute) {
-        res.setHeader('Retry-After', String(Math.max(1, Math.ceil((60_000 - (now - windowStart)) / 1000))));
-        return json(res, 429, { error: 'Rate limit exceeded' });
-      }
       const address = server.address();
       const port = address && typeof address !== 'string' ? address.port : config.port;
       if (!validHost(req, config, port)) return json(res, 403, { error: 'Host not allowed' });
@@ -270,9 +266,17 @@ export function createMicroServer(config: MicroConfig, storage: MicroStorage): S
         res.end();
         return;
       }
+      if (pathname === '/api/events' && req.method === 'POST' && origin) {
+        res.setHeader('Access-Control-Allow-Origin', origin);
+        res.setHeader('Access-Control-Expose-Headers', 'Retry-After');
+        res.setHeader('Vary', 'Origin');
+      }
+      if (++requests > config.requestsPerMinute) {
+        res.setHeader('Retry-After', String(Math.max(1, Math.ceil((60_000 - (now - windowStart)) / 1000))));
+        return json(res, 429, { error: 'Rate limit exceeded' });
+      }
       if (pathname === '/api/health' && req.method === 'GET') return json(res, 200, { ok: true });
       if (pathname === '/api/events' && req.method === 'POST') {
-        if (origin) { res.setHeader('Access-Control-Allow-Origin', origin); res.setHeader('Vary', 'Origin'); }
         if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] ?? '')) return json(res, 415, { error: 'application/json required' });
         const declaredLength = req.headers['content-length'];
         if (declaredLength !== undefined && Number(declaredLength) > MAX_BODY_BYTES) {
