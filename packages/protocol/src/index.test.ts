@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { runInNewContext } from 'node:vm';
 import { BREADCRUMB_LIMITS, EVENT_LABELS, formatEventReference, isBreadcrumbTrail, isEventType, parseEventReference, type Breadcrumb, type EventType } from './index';
 
 it('reads only the project and event ID from a support reference or v1 event', () => {
@@ -46,9 +47,30 @@ describe('breadcrumb wire contract', () => {
     expect(isBreadcrumbTrail([])).toBe(true);
     expect(JSON.stringify(trail)).toBe(before);
     expect(isBreadcrumbTrail(Array.from({ length: BREADCRUMB_LIMITS.count }, entry))).toBe(true);
+    expect(isBreadcrumbTrail([{ ...entry(), data: Object.assign(Object.create(null), { state: 'ready' }) }])).toBe(true);
+    expect(isBreadcrumbTrail([{ ...entry(), data: runInNewContext('({ state: "ready" })') }])).toBe(true);
+  });
+
+  it('rejects values whose breadcrumb data changes or disappears on the wire', () => {
+    const withData = (data: unknown) => [{ ...entry(), data }];
+    for (const data of [
+      { at: new Date('2026-01-01T00:00:00.000Z') },
+      new Map([['state', 'ready']]),
+      new Date('2026-01-01T00:00:00.000Z'),
+      { state: 'ready', toJSON() { return { state: 'changed' }; } },
+      Object.assign(Object.create({ toJSON() { return { state: 'changed' }; } }), { state: 'ready' }),
+      Object.defineProperty({ state: 'ready' }, 'hidden', { value: 'lost' }),
+      { get state() { return 'ready'; } },
+      { [Symbol('lost')]: 'ready' },
+    ]) expect(isBreadcrumbTrail(withData(data))).toBe(false);
+    expect(isBreadcrumbTrail([Object.assign(Object.create({ toJSON() { return null; } }), entry())])).toBe(false);
+    expect(isBreadcrumbTrail(withData({ state: 'ready' }))).toBe(true);
   });
 
   it.each([
+    Object.assign([entry()], { toJSON: () => [] }),
+    [Object.defineProperty(entry(), 'message', { enumerable: false })],
+    [Object.create(entry())],
     undefined, null, {}, [null],
     [{ ...entry(), occurredAt: '2026-11-02' }],
     [{ ...entry(), occurredAt: '2026-02-30T00:00:00.000Z' }],

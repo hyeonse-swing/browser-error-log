@@ -20,15 +20,32 @@ export interface Breadcrumb {
 export function isBreadcrumbTrail(value: unknown): value is Breadcrumb[] {
   try {
     if (!Array.isArray(value) || value.length > BREADCRUMB_LIMITS.count) return false;
-    for (const item of value) {
+    if ('toJSON' in value && typeof value.toJSON === 'function') return false;
+    for (let index = 0; index < value.length; index++) {
+      const slot = Object.getOwnPropertyDescriptor(value, index);
+      if (!slot || !('value' in slot)) return false;
+      const item = slot.value;
       if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
+      if (typeof item.toJSON === 'function') return false;
       if (Object.keys(item).some(key => !['occurredAt', 'category', 'message', 'data'].includes(key))) return false;
+      for (const field of ['occurredAt', 'category', 'message', 'data']) {
+        const descriptor = Object.getOwnPropertyDescriptor(item, field);
+        if (field === 'data' && !descriptor && !('data' in item)) continue;
+        if (!descriptor?.enumerable || !('value' in descriptor)) return false;
+      }
       if (typeof item.occurredAt !== 'string' || !Number.isFinite(Date.parse(item.occurredAt)) ||
           new Date(item.occurredAt).toISOString() !== item.occurredAt) return false;
       if (typeof item.category !== 'string' || !item.category.trim() || item.category.length > BREADCRUMB_LIMITS.category ||
           typeof item.message !== 'string' || !item.message.trim() || item.message.length > BREADCRUMB_LIMITS.message) return false;
       if (item.data !== undefined) {
         if (!item.data || typeof item.data !== 'object' || Array.isArray(item.data)) return false;
+        const prototype = Object.getPrototypeOf(item.data);
+        if (prototype !== null && (Object.prototype.toString.call(item.data) !== '[object Object]' ||
+            Object.getPrototypeOf(prototype) !== null ||
+            Object.getOwnPropertyDescriptor(prototype, 'constructor')?.value?.name !== 'Object')) return false;
+        if (typeof item.data.toJSON === 'function' || Object.getOwnPropertySymbols(item.data).length) return false;
+        if (Object.values(Object.getOwnPropertyDescriptors(item.data)).some(descriptor =>
+          !descriptor.enumerable || !('value' in descriptor))) return false;
         const entries = Object.entries(item.data);
         if (entries.length > BREADCRUMB_LIMITS.dataKeys || entries.some(([key, field]) =>
           key.length > BREADCRUMB_LIMITS.dataKey || !(field === null || typeof field === 'boolean' ||
