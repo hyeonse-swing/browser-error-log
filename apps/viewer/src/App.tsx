@@ -81,8 +81,12 @@ export function App() {
   const [timeRange, setTimeRange] = useState<TimeRange>('24h');
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
+  const textQuery = query.trim();
   const lookupReference = useMemo(() => parseEventReference(query), [query]);
-  const invalidReference = !lookupReference && /^\{\s*"(?:project|eventId)"\s*:/.test(query);
+  const invalidReference = !lookupReference && (
+    /^\{\s*"(?:project|eventId)"\s*:/.test(textQuery) ||
+    (textQuery !== query && textQuery.startsWith('{') && !!parseEventReference(textQuery))
+  );
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [refreshToken, setRefreshToken] = useState(0);
   const [events, setEvents] = useState<ErrorEventRecord[]>([]);
@@ -118,7 +122,7 @@ export function App() {
   }, [selectedId]);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => setQuery(search.trim()), 300);
+    const timer = window.setTimeout(() => setQuery(search), 300);
     return () => window.clearTimeout(timer);
   }, [search]);
 
@@ -132,10 +136,10 @@ export function App() {
     project: project.trim() || undefined,
     environment: environment.trim() || undefined,
     type: type || undefined,
-    query: query || undefined,
+    query: textQuery || undefined,
     from: rangeStart(timeRange),
     limit: 30,
-  }), [project, environment, type, query, timeRange, refreshToken, activeView]);
+  }), [project, environment, type, textQuery, timeRange, refreshToken, activeView]);
 
   useEffect(() => {
     loadMoreController.current?.abort();
@@ -219,7 +223,7 @@ export function App() {
     if (activeView !== 'events') return;
     // Exact-reference results already contain the full event. This effect can still
     // see the previous selectedId during a query change, so never refetch it here.
-    if (lookupReference) {
+    if (lookupReference || invalidReference) {
       setDetailLoading(false);
       setDetailError('');
       return;
@@ -243,7 +247,7 @@ export function App() {
       if (!controller.signal.aborted) setDetailLoading(false);
     });
     return () => controller.abort();
-  }, [selectedId, listedEvent, refreshToken, activeView, lookupReference]);
+  }, [selectedId, listedEvent, refreshToken, activeView, lookupReference, invalidReference]);
 
   const loadMore = useCallback(async () => {
     if (!cursor || loadingMore) return;

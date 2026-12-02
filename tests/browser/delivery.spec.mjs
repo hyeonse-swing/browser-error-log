@@ -199,6 +199,15 @@ test('finds an older exact event from a copied reference across projects', async
   await expect(page.locator('.detail-lead h3')).toHaveCount(0);
   await page.unroute('**/api/events/*', expiredLookup);
 
+  const pastedReference = JSON.stringify({ schemaVersion: 1, ...otherReference });
+  await search.fill('\uFEFF' + pastedReference);
+  await expect(page.locator('.detail-lead h3')).toHaveText('Other project error with the same ID');
+  const lookupsBeforeInvalid = otherLookupRequests;
+  await search.fill('\uFEFF\uFEFF' + pastedReference);
+  await expect(page.getByText('Invalid error reference', { exact: true })).toBeVisible();
+  await expect(page.locator('.event-row')).toHaveCount(0);
+  expect(otherLookupRequests).toBe(lookupsBeforeInvalid);
+
   await search.fill('{"project":"other-test",bad JSON');
   await expect(page.getByText('Invalid error reference', { exact: true })).toBeVisible();
   await search.fill(JSON.stringify({ project: 'other-test', eventId: randomUUID() }));
