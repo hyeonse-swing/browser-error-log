@@ -185,6 +185,54 @@ describe('micro-server HTTP boundary', () => {
     expect(limited.headers.get('retry-after')).toBeTruthy();
   });
 
+  it('keeps allowed preflight available while exposing a limited ingest response to the browser', async () => {
+    config.requestsPerMinute = 1;
+    await start();
+    const preflight = (requestOrigin = origin, method = 'POST', headers = 'content-type') => fetch(`${base}/api/events`, {
+      method: 'OPTIONS', headers: {
+        Origin: requestOrigin, 'Access-Control-Request-Method': method, 'Access-Control-Request-Headers': headers,
+      },
+    });
+    const post = () => fetch(`${base}/api/events`, {
+      method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' }, body: batch([event]),
+    });
+
+    expect((await preflight()).status).toBe(204);
+    const accepted = await post();
+    expect(accepted.status).toBe(200);
+    expect(accepted.headers.get('access-control-allow-origin')).toBe(origin);
+    expect((await preflight()).status).toBe(204);
+
+    const limited = await post();
+    expect(limited.status).toBe(429);
+    expect(Number(limited.headers.get('retry-after'))).toBeGreaterThan(0);
+    expect(limited.headers.get('access-control-allow-origin')).toBe(origin);
+    expect(limited.headers.get('access-control-expose-headers')).toBe('Retry-After');
+    expect(limited.headers.get('access-control-allow-credentials')).toBeNull();
+    expect(limited.headers.get('vary')).toBe('Origin');
+    expect(storage.writeBatch).toHaveBeenCalledTimes(1);
+
+    expect((await preflight('https://evil.example')).status).toBe(403);
+    expect((await preflight(origin, 'GET')).status).toBe(403);
+    expect((await preflight(origin, 'POST', 'authorization')).status).toBe(403);
+    expect((await raw('/api/events', 'POST', { Host: 'evil.example', Origin: origin })).status).toBe(403);
+    expect(storage.writeBatch).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts each ingest POST even when its content type is invalid', async () => {
+    config.requestsPerMinute = 1;
+    await start();
+    const rejected = await fetch(`${base}/api/events`, {
+      method: 'POST', headers: { Origin: origin, 'Content-Type': 'text/plain' }, body: batch([event]),
+    });
+    expect(rejected.status).toBe(415);
+    const limited = await fetch(`${base}/api/events`, {
+      method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' }, body: batch([event]),
+    });
+    expect(limited.status).toBe(429);
+    expect(storage.writeBatch).not.toHaveBeenCalled();
+  });
+
   it('rejects bad Host, traversal, malformed targets, and symlinked assets without crashing', async () => {
     await writeFile(join(folder, 'secret.json'), '{"private":true}');
     await symlink(join(folder, 'secret.json'), join(folder, 'linked.json'));
