@@ -277,6 +277,8 @@ const errorLog = init({
 
 수집하지 않은 전역 오류는 수집 콜백·큐 진입 한도·`filtered`·`dropped`를 사용하지 않습니다. `captureException(error, { type: 'javascript' })`로 직접 보고할 수 있습니다. Promise 수집은 `captureUnhandledRejections`, 리소스 요소 오류는 독립적인 `captureResourceErrors`를 따르고 다른 오류도 각자의 설정을 유지합니다. 브라우저의 기본 처리와 앱 리스너도 그대로 동작합니다. 전송 필드와 수집기 요구 사항은 바뀌지 않습니다.
 
+React 18 개발 빌드의 디버거용 렌더 재실행으로 식별되는 전역 알림은 수집에서 제외합니다. Error Boundary가 처리한 렌더 오류와 컴포넌트 스택을 기록하려면 React 패키지의 Error Boundary를 사용하세요. 별개의 브라우저 오류와 루트까지 전파된 오류는 전역 리스너가 계속 수집합니다.
+
 ## Promise 자동 수집 제어
 
 ```ts

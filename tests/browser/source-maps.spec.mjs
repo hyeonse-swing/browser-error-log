@@ -143,6 +143,78 @@ window.captured = async () => { await client.flush(); return captured; };
   }
 }
 
+test('React 18 development keeps one event per failed render and captures independent errors', async ({ page }) => {
+  const resolveDir = resolve('tests/fixtures/react18');
+  const react = createRequire(join(resolveDir, 'package.json')).resolve('react/package.json');
+  const source = `
+import React from 'react';
+import { createRoot } from 'react-dom/client';
+import { init } from '@ihyeon/browser-error-log';
+import { ErrorBoundary } from '@ihyeon/browser-error-log-react';
+
+const captured = [];
+const client = init({
+  project: 'react-fixture',
+  captureStack: location.search !== '?no-stack',
+  transport: batch => { captured.push(...batch.events); },
+});
+function fail() { throw new Error('Same message and throw site'); }
+document.addEventListener('separate-error', fail);
+window.triggerSeparateErrors = () => {
+  document.dispatchEvent(new Event('separate-error'));
+  document.dispatchEvent(new Event('separate-error'));
+};
+
+let renders = 0;
+function BrokenView() {
+  // A nested event also fails during React's second attempt. Its error is independent.
+  if (++renders === 2 && location.search !== '?uncaught') document.dispatchEvent(new Event('separate-error'));
+  fail();
+}
+const root = createRoot(document.querySelector('main'));
+root.render(location.search === '?uncaught' ? <BrokenView /> : <>
+  <ErrorBoundary client={client} useDefaultFallback><BrokenView /></ErrorBoundary>
+  <ErrorBoundary client={client} useDefaultFallback><BrokenView /></ErrorBoundary>
+</>);
+window.captured = async () => { await client.flush(); return captured; };
+`;
+  await build({
+    stdin: { contents: source, resolveDir, loader: 'tsx' }, bundle: true, platform: 'browser',
+    outfile: join(publicDir, 'replay-boundary.js'), alias: { react: dirname(react) },
+    define: { 'process.env.NODE_ENV': '"development"' },
+  });
+  await writeFile(join(publicDir, 'replay-boundary.html'), '<!doctype html><main></main><script src="/replay-boundary.js"></script>');
+
+  for (const search of ['', '?no-stack']) {
+    await page.goto(origin + '/replay-boundary.html' + search);
+    const references = page.getByRole('textbox', { name: 'Error reference' });
+    await expect(references).toHaveCount(2);
+    const ids = await references.evaluateAll(inputs => inputs.map(input => JSON.parse(input.value).eventId));
+    expect(new Set(ids).size).toBe(2);
+    const events = await page.evaluate(async () => {
+      window.triggerSeparateErrors();
+      return window.captured();
+    });
+    const failures = events.filter(event => event.message === 'Same message and throw site');
+    expect(failures.filter(event => event.type === 'react').map(event => event.eventId)).toEqual(ids);
+    expect(failures.filter(event => event.type === 'javascript')).toHaveLength(3);
+    expect(new Set(failures.map(event => event.eventId)).size).toBe(5);
+    if (search === '?no-stack') {
+      expect(failures.every(event => !Object.hasOwn(event, 'stack') && !Object.hasOwn(event, 'componentStack'))).toBe(true);
+    } else {
+      expect(failures.filter(event => event.type === 'react').every(event => event.componentStack.includes('BrokenView'))).toBe(true);
+    }
+  }
+
+  const unhandled = page.waitForEvent('pageerror', { predicate: error => error.message === 'Same message and throw site' });
+  await page.goto(origin + '/replay-boundary.html?uncaught');
+  await unhandled;
+  await expect.poll(async () => (await page.evaluate(() => window.captured()))
+    .filter(event => event.message === 'Same message and throw site').length).toBeGreaterThan(0);
+  expect((await page.evaluate(() => window.captured())).filter(event => event.message === 'Same message and throw site'))
+    .toEqual([expect.objectContaining({ type: 'javascript' })]);
+});
+
 test('maps two captured releases in both viewer details without changing event data', async ({ page }) => {
   const requests = [];
   page.on('request', request => requests.push(request.url()));
