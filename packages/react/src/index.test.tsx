@@ -8,6 +8,47 @@ import { ErrorBoundary } from './index';
 
 afterEach(() => { vi.restoreAllMocks(); });
 
+it.each([0, 1])('provides recovery with sample rate %s and falls back to manual copying', async sampleRate => {
+  const client = init({ project: 'support', sampleRate, transport() {} });
+  const descriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+    writeText: vi.fn().mockRejectedValue(new Error('denied')),
+  } });
+  const node = document.createElement('div');
+  document.body.append(node);
+  const root = createRoot(node);
+  let fail = true;
+  function Child() { if (fail) throw new Error('fixture'); return <span>healthy</span>; }
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    await act(async () => {
+      root.render(<ErrorBoundary client={client} useDefaultFallback fallbackLanguage="ko"><Child /></ErrorBoundary>);
+    });
+    expect(node.querySelector('[role="alert"]')?.textContent).toBe('이 화면을 표시할 수 없습니다.');
+    const [retry, copy] = [...node.querySelectorAll('button')];
+    const reference = node.querySelector('input');
+    if (sampleRate === 1) {
+      expect(JSON.parse(reference!.value)).toEqual({ project: 'support', eventId: expect.any(String) });
+      await act(async () => { copy!.click(); });
+      expect(document.activeElement).toBe(reference);
+      expect(reference!.selectionEnd).toBe(reference!.value.length);
+      expect(node.querySelector('[role="status"]')?.textContent).toBe('선택한 참조를 직접 복사하세요.');
+    } else {
+      expect(reference).toBeNull();
+      expect(copy).toBeUndefined();
+    }
+    fail = false;
+    await act(async () => { retry!.click(); });
+    expect(node.textContent).toBe('healthy');
+  } finally {
+    await act(async () => { root.unmount(); });
+    node.remove();
+    if (descriptor) Object.defineProperty(navigator, 'clipboard', descriptor);
+    else Reflect.deleteProperty(navigator, 'clipboard');
+    client.destroy();
+  }
+});
+
 it('shows only the current capture reference after retrying, without an onCapture handler', async () => {
   const batches: EventBatch[] = [];
   const client = init({ project: 'support', transport: batch => { batches.push(batch); } });
