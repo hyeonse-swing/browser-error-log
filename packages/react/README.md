@@ -63,6 +63,8 @@ export function Root() {
 
 Set `resetKey={itemId}` on the boundary to retry its children when the viewed item changes. The same key keeps the current fallback. An earlier error’s retry callback only applies to that occurrence.
 
+Set `useDefaultFallback` to show the built-in recovery view. It offers retry and, when an error reference is available, a copy button with a selectable reference for manual copying. Set `fallbackLanguage="ko"` for Korean. A supplied `fallback` takes precedence.
+
 `App` above is your application component. The fallback can be a React node or a function receiving an error, a reset callback, and an optional lookup reference. The reference and its copyable JSON text appear once the client accepts the current error into its queue. The fourth fallback argument contains only `project` and `eventId`, clears on retry, and is `undefined` without a valid reference. Existing three-argument fallbacks keep working. Clients without reference support still show the retry button. Non-Error throws, including `null` and `false`, are normalized for the fallback; the original thrown value is still forwarded to the SDK. Reset clears the boundary's error state and retries rendering its children; fix the underlying state if rendering would fail again. With no fallback, a failed boundary renders nothing.
 
 Paste the fallback's reference text into **Search** on the self-hosted viewer's **Event Timeline** to open that exact stored event, even outside the selected date range. A queued reference is not proof that the collector stored the event.
