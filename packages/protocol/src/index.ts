@@ -89,6 +89,10 @@ export function getEventReference({ project, eventId }: EventReference): EventRe
   return { project, eventId };
 }
 
+function hasReferenceValue(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
 /** Read lookup fields from a JSON object or a single pasted JSON string. */
 export function parseEventReference(value: unknown): EventReference | undefined {
   try {
@@ -96,7 +100,7 @@ export function parseEventReference(value: unknown): EventReference | undefined 
     if (!input || typeof input !== 'object' || Array.isArray(input)) return undefined;
     const project = Object.getOwnPropertyDescriptor(input, 'project')?.value;
     const eventId = Object.getOwnPropertyDescriptor(input, 'eventId')?.value;
-    if (typeof project !== 'string' || !project.trim() || typeof eventId !== 'string' || !eventId.trim()) return undefined;
+    if (!hasReferenceValue(project) || !hasReferenceValue(eventId)) return undefined;
     return { project, eventId };
   } catch {
     return undefined;
@@ -136,8 +140,8 @@ function eventIssue(value: unknown, path: string): EventBatchIssue | undefined {
   if (value.schemaVersion !== SCHEMA_VERSION) return field('schemaVersion', 'unsupported_version');
   for (const key of requiredText) if (!textWithin(value[key], 8192)) return field(key);
   for (const key of optionalText) if (value[key] !== undefined && !textWithin(value[key], 16384)) return field(key);
-  if (!value.eventId) return field('eventId');
-  if (!value.project) return field('project');
+  if (!hasReferenceValue(value.eventId)) return field('eventId');
+  if (!hasReferenceValue(value.project)) return field('project');
   if (!Number.isFinite(Date.parse(value.occurredAt as string))) return field('occurredAt');
   if (!isEventType(value.type)) return field('type');
   if (!runtimes.has(value.runtime)) return field('runtime');

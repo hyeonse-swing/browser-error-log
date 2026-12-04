@@ -111,6 +111,10 @@ test('an opt-in offline event survives closing the tab and keeps its collector I
   await page.close();
   await context.setOffline(false);
   const reopened = await context.newPage();
+  await reopened.addInitScript(() => {
+    const clock = Date.now.bind(Date);
+    Date.now = () => clock() - 30_000;
+  });
   await setup(reopened);
   await reopened.evaluate(() => window.testClient.flush());
   expect((await events(environment)).map(event => event.eventId)).toEqual([saved.reference.eventId]);

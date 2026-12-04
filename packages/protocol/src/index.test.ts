@@ -19,6 +19,16 @@ it('validates complete batches and reports an invalid field without exposing its
   expect(validateEventBatch({ ...batch, events: Array.from({ length: 101 }, () => event) })).toEqual({
     ok: false, issue: { path: 'events', code: 'too_many_events' },
   });
+  for (const key of ['eventId', 'project'] as const) {
+    const blank = { ...event, [key]: ' \t\u00a0' };
+    expect(validateEventBatch({ ...batch, events: [blank] })).toEqual({
+      ok: false, issue: { path: 'events[0].' + key, code: 'invalid_value' },
+    });
+    expect(parseEventReference(blank)).toBeUndefined();
+    const padded = { ...event, [key]: ' valid ' };
+    expect(isEventRecord(padded)).toBe(true);
+    expect(parseEventReference(padded)?.[key]).toBe(padded[key]);
+  }
   expect(isEventRecord({ ...event, context: new Map() })).toBe(false);
   expect(isEventRecord({ ...event, context: { count: Infinity } })).toBe(false);
 });
