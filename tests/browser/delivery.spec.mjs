@@ -84,6 +84,44 @@ test.afterAll(async () => {
   if (scratch) await rm(scratch, { recursive: true, force: true });
 });
 
+test('an opt-in offline event survives closing the tab and keeps its collector ID', async ({ page, context }) => {
+  const environment = 'persistent-queue-reopen';
+  const setup = async target => {
+    await target.goto(origin + '/');
+    await target.evaluate(async environment => {
+      const { init } = await import('/sdk.js');
+      window.testClient = init({ project: 'browser-test', environment, endpoint: '/api/events',
+        preset: 'minimal', persistentQueue: { key: 'reopen-fixture' },
+      });
+    }, environment);
+  };
+  await setup(page);
+  await context.setOffline(true);
+  const saved = await page.evaluate(async () => {
+    const reference = window.testClient.captureExceptionWithReference(new Error('synthetic offline event'), {
+      context: { stage: 'capture', apiKey: 'synthetic-key-that-must-not-persist' },
+    });
+    const result = await window.testClient.flushWithResult();
+    const key = Object.keys(localStorage).find(item => item.startsWith('browser-error-log:v1:'));
+    return { reference, result, key, raw: localStorage.getItem(key) };
+  });
+  expect(saved.result).toMatchObject({ pending: 1, accepted: 0 });
+  expect(saved.raw).not.toContain('synthetic-key-that-must-not-persist');
+  expect(JSON.parse(saved.raw).event.context).toEqual({ stage: 'capture' });
+  await page.close();
+  await context.setOffline(false);
+  const reopened = await context.newPage();
+  await setup(reopened);
+  await reopened.evaluate(() => window.testClient.flush());
+  expect((await events(environment)).map(event => event.eventId)).toEqual([saved.reference.eventId]);
+  expect(await reopened.evaluate(key => localStorage.getItem(key), saved.key)).toBeNull();
+
+  await reopened.evaluate(({ key, raw }) => localStorage.setItem(key, raw), saved);
+  await setup(reopened);
+  await reopened.evaluate(() => window.testClient.flush());
+  expect((await events(environment)).map(event => event.eventId)).toEqual([saved.reference.eventId]);
+});
+
 test('finds an older exact event from a copied reference across projects', async ({ page }) => {
   await page.goto(`${origin}/`);
   const captured = await page.evaluate(async () => {

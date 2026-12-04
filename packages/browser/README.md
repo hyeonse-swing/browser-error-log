@@ -365,6 +365,12 @@ This option is off by default and is read once at initialization. When enabled a
 
 The browser's `online` event starts a flush when it no longer reports offline, without waiting for the interval. Pending events keep their original IDs, timestamps, context, and breadcrumb snapshots. Collection, `beforeSend`, queue overflow, rate limits, and deduplication keep their usual behavior; merely waiting offline does not increase `dropped`. `destroy()` removes the reconnect listener and discards pending events as usual.
 
+### Restore pending events after closing a tab
+
+To opt in, set `persistentQueue: { key: 'support-queue', maxEvents: 20, maxAgeMs: 86400000 }`. Use the same queue key when opening the app again. The SDK scopes browser storage by key, project, environment and endpoint, saves only events accepted after sanitization and `beforeSend`, and restores their original event IDs. This option also pauses delivery when the browser reports it is offline.
+
+The queue keeps up to 256 KiB per scope. Its event count is bounded by `maxQueueSize`, and entries expire after one day by default or at most seven days. Storage access failures leave the in-memory queue usable. The endpoint must omit credentials, query parameters and fragments. The collector should deduplicate by `(project, eventId)`, including when two tabs restore the same event.
+
 This uses only the browser's connectivity hint and sends no reachability probes. Missing or unreadable status permits normal delivery. As the [HTML standard explains](https://html.spec.whatwg.org/multipage/system-state.html#navigator.online), online status does not prove Internet or collector access, so ordinary delivery failures can still exhaust retries. Storage remains memory-only: queue overflow, page reload/closure, or destruction can lose events. No wire fields or collector upgrade are required.
 
 ## Inspect SDK collection and delivery
@@ -407,7 +413,7 @@ The existing byte budgets can make a batch smaller. A lifecycle beacon attempts 
 
 ## Delivery limits
 
-The default queue holds 50 events and flushes every 10 seconds. Batches contain up to 20 events or 48,000 bytes. Each attempt has a 5-second deadline; retryable failures get up to two retries. For the built-in HTTP transport, a 429 or 503 `Retry-After` header delays the next attempt by at least its stated seconds or HTTP date. Missing or invalid values use the usual 250 ms and 500 ms retry intervals. The delay can be cancelled by `destroy()`; it does not extend the per-attempt deadline. `maxQueueSize`, `maxBatchSize`, `flushIntervalMs`, and `transportTimeoutMs` are configurable within bounded ranges. These are best-effort limits: offline operation, tab closure, buffer overflow, or exhausted retries can lose events. There is no persistent offline queue or exactly-once guarantee.
+The default in-memory queue holds 50 events and flushes every 10 seconds. Batches contain up to 20 events or 48,000 bytes. Each attempt has a 5-second deadline; retryable failures get up to two retries. For the built-in HTTP transport, a 429 or 503 `Retry-After` header delays the next attempt by at least its stated seconds or HTTP date. Missing or invalid values use the usual 250 ms and 500 ms retry intervals. The delay can be cancelled by `destroy()`; it does not extend the per-attempt deadline. `maxQueueSize`, `maxBatchSize`, `flushIntervalMs`, and `transportTimeoutMs` are configurable within bounded ranges. Delivery remains best effort, including when a browser accepts a beacon or repeated delivery attempts fail.
 
 The SDK attempts the same bounded beacon on `window.pagehide` as a supplementary path when leaving a document. `visibilitychange` remains the primary trigger. Both paths share the existing same-origin, clean-endpoint, native-transport checks, `pauseWhileOffline` gate, and 10-event/24,000-byte limit. A valid 429 or 503 `Retry-After` delays this client's beacons and later events until its deadline; a page restored from the back/forward cache resumes the pending retry. Only accepted candidates leave the queue, so the two events do not resend an already accepted candidate. A rejected beacon keeps its events available for another attempt. `pagehide` does not destroy the client, including when the browser may cache the document for back/forward navigation; `destroy()` removes its listener.
 
