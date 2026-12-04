@@ -1,27 +1,5 @@
 import type { ErrorEventRecord, EventFilter, EventPage, EventType } from '@ihyeon/browser-error-log-protocol';
-import { isBreadcrumbTrail, isEventType } from '@ihyeon/browser-error-log-protocol';
-
-const runtimes = new Set(['browser', 'webview-ios', 'webview-android', 'unknown']);
-export function isEventRecord(value: unknown): value is ErrorEventRecord {
-  if (!value || typeof value !== 'object') return false;
-  const e = value as Record<string, unknown>;
-  if (e.schemaVersion !== 1 || !isEventType(e.type) || !runtimes.has(e.runtime as string)) return false;
-  for (const key of ['eventId', 'project', 'environment', 'release', 'sdkVersion', 'occurredAt', 'viewId', 'message', 'page']) {
-    if (typeof e[key] !== 'string' || (e[key] as string).length > 8192) return false;
-  }
-  if (!e.eventId || !e.project || !Number.isFinite(Date.parse(e.occurredAt as string))) return false;
-  if (!Number.isInteger(e.sequence) || (e.sequence as number) < 0 || typeof e.elapsedMs !== 'number' || !Number.isFinite(e.elapsedMs) || e.elapsedMs < 0) return false;
-  for (const key of ['name', 'stack', 'componentStack', 'browser']) if (e[key] !== undefined && (typeof e[key] !== 'string' || (e[key] as string).length > 16384)) return false;
-  if (e.context !== undefined && (!e.context || typeof e.context !== 'object' || Array.isArray(e.context) || Object.values(e.context).some(v => v !== null && !['string', 'number', 'boolean'].includes(typeof v)))) return false;
-  if (e.breadcrumbs !== undefined && !isBreadcrumbTrail(e.breadcrumbs)) return false;
-  if (e.network !== undefined) {
-    if (!e.network || typeof e.network !== 'object') return false;
-    const n = e.network as Record<string, unknown>;
-    if (typeof n.method !== 'string' || typeof n.url !== 'string' || typeof n.durationMs !== 'number' || !Number.isFinite(n.durationMs) || n.durationMs < 0) return false;
-    if (n.status !== undefined && (!Number.isInteger(n.status) || (n.status as number) < 0 || (n.status as number) > 599)) return false;
-  }
-  return true;
-}
+export { isEventRecord } from '@ihyeon/browser-error-log-protocol';
 
 export class EventStore {
   private events = new Map<string, ErrorEventRecord>();

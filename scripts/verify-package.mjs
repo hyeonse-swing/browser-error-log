@@ -31,7 +31,7 @@ const protocolConsumer = createConsumer('protocol-smoke');
 npm(['install', tarballs[0]], protocolConsumer);
 execFileSync(process.execPath, ['--input-type=module', '-e', `
   import { createRequire } from 'node:module';
-  import { SCHEMA_VERSION, EVENT_LABELS, getEventReference, formatEventReference, parseEventReference, isBreadcrumbTrail, BREADCRUMB_LIMITS } from '@ihyeon/browser-error-log-protocol';
+  import { SCHEMA_VERSION, EVENT_LABELS, getEventReference, formatEventReference, parseEventReference, isBreadcrumbTrail, validateEventBatch, BREADCRUMB_LIMITS } from '@ihyeon/browser-error-log-protocol';
   if (SCHEMA_VERSION !== 1 || EVENT_LABELS.manual !== 'Manual' || EVENT_LABELS.resource !== 'Resource failure') throw Error('Protocol exports invalid');
   const ref = getEventReference({ project: 'web', eventId: 'example', message: 'private' });
   if (ref.project !== 'web' || ref.eventId !== 'example' || 'message' in ref) throw Error('Protocol reference invalid');
@@ -39,13 +39,15 @@ execFileSync(process.execPath, ['--input-type=module', '-e', `
   const text = formatEventReference({ ...ref, message: 'private' });
   if (text !== '{"project":"web","eventId":"example"}' || parseEventReference(text)?.eventId !== 'example') throw Error('Protocol copyable reference invalid');
   if (!isBreadcrumbTrail([]) || BREADCRUMB_LIMITS.count !== 20) throw Error('Breadcrumb contract exports invalid');
+  if (!validateEventBatch({schemaVersion: 1, events: []}).ok ||
+      validateEventBatch({schemaVersion: 1, events: [{schemaVersion: 1}]}).issue?.path !== 'events[0].eventId') throw Error('Batch validation invalid');
   const require = createRequire(import.meta.url);
   for (const name of ['@ihyeon/browser-error-log', '@ihyeon/browser-error-log-react', 'react']) {
     try { require.resolve(name); throw Error('Protocol unexpectedly requires ' + name); }
     catch (error) { if (error.code !== 'MODULE_NOT_FOUND') throw error; }
   }
 `], { cwd: protocolConsumer, stdio: 'inherit' });
-execFileSync(process.execPath, ['-e', `const {SCHEMA_VERSION,formatEventReference,parseEventReference}=require('@ihyeon/browser-error-log-protocol');if(SCHEMA_VERSION!==1 || parseEventReference(formatEventReference({project:'web',eventId:'one'}))?.eventId!=='one')throw Error('Protocol CJS export invalid');`], { cwd: protocolConsumer, stdio: 'inherit' });
+execFileSync(process.execPath, ['-e', `const {SCHEMA_VERSION,formatEventReference,parseEventReference,validateEventBatch}=require('@ihyeon/browser-error-log-protocol');if(SCHEMA_VERSION!==1 || parseEventReference(formatEventReference({project:'web',eventId:'one'}))?.eventId!=='one' || validateEventBatch({schemaVersion:2,events:[]}).issue?.code!=='unsupported_version')throw Error('Protocol CJS export invalid');`], { cwd: protocolConsumer, stdio: 'inherit' });
 writeFileSync(join(protocolConsumer, 'consumer.ts'), `import { SCHEMA_VERSION, type EventBatch, type EventType } from '@ihyeon/browser-error-log-protocol';
 const resourceType: EventType = 'resource'; void resourceType;
 const batch: EventBatch = { schemaVersion: SCHEMA_VERSION, events: [] }; void batch;`);

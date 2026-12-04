@@ -44,7 +44,7 @@ function makeBatch(events: ErrorEventRecord[]): EventBatch {
 
 `Breadcrumb`는 선택적인 `ErrorEventRecord.breadcrumbs` 타입입니다. `BREADCRUMB_LIMITS`와 `isBreadcrumbTrail(value)`는 최대 20개·UTF-8 JSON 12,000바이트, 표준 UTC `occurredAt`(`Date.toISOString()`), 비어 있지 않은 분류·메시지(40자·256자), 선택적인 단일 값 `data`(6개 키, 키 80자·문자열 값 200자)를 검증합니다. 알 수 없는 작업 필드, 중첩 데이터, 유한하지 않은 숫자는 거부하고 빈 배열은 허용합니다. 검증은 내용을 가리지 않으므로 SDK 필터나 앱의 서버 측 제거 정책을 함께 사용하세요.
 
-이 패키지는 전체 이벤트를 검증하거나 DB·HTTP 서버를 제공하지 않습니다. 수집기의 입력을 검증하고 중복 제거·조회는 `(project, eventId)`로 범위를 정하세요. 클라이언트의 `occurredAt`과 서버의 `receivedAt`을 구분합니다.
+`isEventRecord(value)`는 디코딩한 이벤트 한 건의 타입을 좁히고, `validateEventBatch(value)`는 최대 100건의 v1 배치를 검증합니다. 실패하면 오류 코드와 `events[0].network.status` 같은 필드 경로를 반환합니다. 요청 바이트 제한과 프로젝트 권한은 수집기에서 검사하세요. 중복 제거와 조회 범위는 `(project, eventId)`로 정하고 `receivedAt`은 서버에서 기록합니다.
 
 [연동 계약](https://github.com/hyeonse-swing/browser-error-log/blob/main/docs/ko/integration.md)은 HTTP API를 설명합니다. `examples/micro-server`는 영속 SQLite 또는 로그 전용 JSONL 수집기를 구현합니다. 메모리 기반 개발 수집기는 데모입니다.
 

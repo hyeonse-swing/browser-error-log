@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { EventFilter } from '@ihyeon/browser-error-log-protocol';
-import { EventStore, createSampleEvents, isEventRecord } from './store.ts';
+import { EventStore, createSampleEvents } from './store.ts';
+import { validateEventBatch } from '@ihyeon/browser-error-log-protocol';
 
 export function json(res: ServerResponse, status: number, body: unknown): void {
   res.statusCode = status;
@@ -40,9 +41,9 @@ export function createCollectorHandler(store: EventStore, demo = false) {
         let batch: unknown;
         try { batch = JSON.parse(Buffer.concat(chunks).toString('utf8')); }
         catch { return json(res, 400, { error: 'Invalid JSON' }); }
-        if (!batch || typeof batch !== 'object') return json(res, 400, { error: 'Invalid v1 event batch' });
-        const candidate = batch as Record<string, unknown>;
-        if (candidate.schemaVersion !== 1 || !Array.isArray(candidate.events) || candidate.events.length > 100 || !candidate.events.every(isEventRecord)) return json(res, 400, { error: 'Invalid v1 event batch' });
+        const validation = validateEventBatch(batch);
+        if (!validation.ok) return json(res, 400, { error: 'Invalid v1 event batch', issue: validation.issue });
+        const candidate = validation.value;
         let stored = 0;
         for (const event of candidate.events) if (store.add(event)) stored++;
         return json(res, 200, { accepted: candidate.events.length, stored, duplicates: candidate.events.length - stored });

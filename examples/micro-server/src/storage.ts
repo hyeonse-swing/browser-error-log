@@ -1,8 +1,7 @@
 import { lstat, mkdir, open, readdir, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import type { ErrorEventRecord, EventFilter, EventPage } from '@ihyeon/browser-error-log-protocol';
-import { isEventRecord } from '../../../apps/local-collector/store.ts';
+import { isEventRecord, type ErrorEventRecord, type EventFilter, type EventPage } from '@ihyeon/browser-error-log-protocol';
 import type { SourceMapManifest } from '../../../apps/viewer/src/source-map-manifest.ts';
 import type { MicroStorage, SourceMapRegistrationResult, StorageMode, StorageOptions, StoredSourceMap, WriteResult } from './types.ts';
 
@@ -20,9 +19,6 @@ function normalizeEvents(events: ErrorEventRecord[], receivedAt: string): ErrorE
   }
   // Build every payload before a transaction or append. Extra request properties are not persisted.
   return events.map(event => {
-    if (event.context && Object.values(event.context).some(value => typeof value === 'number' && !Number.isFinite(value))) {
-      throw new Error('Invalid event record');
-    }
     return {
       schemaVersion: event.schemaVersion,
       eventId: event.eventId,

@@ -1,6 +1,27 @@
 import { describe, expect, it } from 'vitest';
 import { runInNewContext } from 'node:vm';
-import { BREADCRUMB_LIMITS, EVENT_LABELS, formatEventReference, isBreadcrumbTrail, isEventType, parseEventReference, type Breadcrumb, type EventType } from './index';
+import { BREADCRUMB_LIMITS, EVENT_LABELS, formatEventReference, isBreadcrumbTrail, isEventRecord, isEventType, parseEventReference, validateEventBatch, type Breadcrumb, type ErrorEventRecord, type EventType } from './index';
+
+it('validates complete batches and reports an invalid field without exposing its value', () => {
+  const event: ErrorEventRecord = { schemaVersion: 1, eventId: 'case-1', project: 'sample',
+    environment: 'test', release: 'v1', sdkVersion: '0.2.35', occurredAt: '2026-12-04T00:01:00.000Z',
+    viewId: 'view', sequence: 1, elapsedMs: 1, type: 'http', message: 'synthetic',
+    page: 'https://example.test/', runtime: 'browser', context: { count: 2 },
+    network: { method: 'GET', url: 'https://example.test/items', durationMs: 30, status: 503 } };
+  const batch = { schemaVersion: 1, events: [event] };
+  expect(validateEventBatch(batch)).toEqual({ ok: true, value: batch });
+  expect(validateEventBatch({ ...batch, schemaVersion: 2 })).toEqual({
+    ok: false, issue: { path: 'schemaVersion', code: 'unsupported_version' },
+  });
+  expect(validateEventBatch({ ...batch, events: [event, { ...event, network: { ...event.network, status: 700 } }] })).toEqual({
+    ok: false, issue: { path: 'events[1].network.status', code: 'invalid_value' },
+  });
+  expect(validateEventBatch({ ...batch, events: Array.from({ length: 101 }, () => event) })).toEqual({
+    ok: false, issue: { path: 'events', code: 'too_many_events' },
+  });
+  expect(isEventRecord({ ...event, context: new Map() })).toBe(false);
+  expect(isEventRecord({ ...event, context: { count: Infinity } })).toBe(false);
+});
 
 it('reads only the project and event ID from a support reference or v1 event', () => {
   for (const project of ['first', 'second']) {
