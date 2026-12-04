@@ -3,8 +3,7 @@ import { constants } from 'node:fs';
 import { lstat, open } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { extname, resolve, sep } from 'node:path';
-import { isEventType, type EventFilter } from '@ihyeon/browser-error-log-protocol';
-import { isEventRecord } from '../../../apps/local-collector/store.ts';
+import { isEventType, validateEventBatch, type EventFilter } from '@ihyeon/browser-error-log-protocol';
 import { MAX_MANIFEST_BYTES, MAX_MAP_BYTES, canonicalAssetUrl, parseSourceMapManifest, type SourceMapManifest } from '../../../apps/viewer/src/source-map-manifest.ts';
 import { prepareSourceMap, SourceMapInputError } from '../../../apps/viewer/src/source-maps.ts';
 import type { MicroConfig, MicroStorage } from './types.ts';
@@ -288,10 +287,10 @@ export function createMicroServer(config: MicroConfig, storage: MicroStorage): S
         let batch: unknown;
         try { batch = JSON.parse(body.toString('utf8')); }
         catch { return json(res, 400, { error: 'Invalid JSON' }); }
-        if (!batch || typeof batch !== 'object' || Array.isArray(batch)) return json(res, 400, { error: 'Invalid v1 event batch' });
-        const candidate = batch as Record<string, unknown>;
-        if (candidate.schemaVersion !== 1 || !Array.isArray(candidate.events) || candidate.events.length > 100 ||
-            !candidate.events.every(isEventRecord) || !candidate.events.every(event => config.projects.includes(event.project))) {
+        const validation = validateEventBatch(batch);
+        if (!validation.ok) return json(res, 400, { error: 'Invalid v1 event batch', issue: validation.issue });
+        const candidate = validation.value;
+        if (!candidate.events.every(event => config.projects.includes(event.project))) {
           return json(res, 400, { error: 'Invalid v1 event batch' });
         }
         if (storage.mode === 'sqlite' && candidate.events.length > config.maxEvents) {

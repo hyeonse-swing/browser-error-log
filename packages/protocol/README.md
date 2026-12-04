@@ -44,7 +44,7 @@ function makeBatch(events: ErrorEventRecord[]): EventBatch {
 
 `Breadcrumb` describes optional `ErrorEventRecord.breadcrumbs`. `BREADCRUMB_LIMITS` and `isBreadcrumbTrail(value)` provide shared bounds and validation: at most 20 entries and 12,000 UTF-8 JSON bytes, canonical UTC `occurredAt` (`Date.toISOString()`), nonempty category/message (40/256 characters), and optional scalar `data` (six keys, key length 80, string length 200). Unknown breadcrumb properties, nested data, and non-finite numbers are rejected. Empty arrays are valid. Validation does not redact content; SDK filters or application-specific server controls handle removal.
 
-The package does not validate complete events or provide a database or HTTP server. Validate incoming events at your collector. Deduplicate and look up by `(project, eventId)`; distinguish client-supplied `occurredAt` from server-owned `receivedAt`.
+Use `isEventRecord(value)` to narrow a single decoded event and `validateEventBatch(value)` to check a complete decoded v1 batch before writing it. The batch accepts up to 100 events. On failure, the result contains an issue code and a path such as `events[0].network.status`. The collector owns request byte limits and project authorization. Deduplicate by `(project, eventId)` and set `receivedAt` on the server.
 
 The [integration contract](https://github.com/hyeonse-swing/browser-error-log/blob/main/docs/integration.md) describes the HTTP API; `examples/micro-server` implements a small self-hosted collector with persistent SQLite or log-only JSONL storage. The in-memory development collector is only a demo.
 
