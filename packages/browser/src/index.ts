@@ -193,6 +193,18 @@ function isAbort(error: unknown, signal?: AbortSignal | null): boolean {
   return read(error, 'name') === 'AbortError' || read(error, 'code') === 20;
 }
 
+function isReact18RenderReplay(stack: unknown): boolean {
+  if (typeof stack !== 'string') return false;
+  const frames = stack.split('\n', 7).map(frame => frame.trim());
+  let caller = frames[0] === 'Error' ? 2 : 1;
+  if (frames[caller] === 'dispatchEvent@[native code]') caller++;
+  // The render replay dispatches directly from the development guard. Additional
+  // application frames indicate an independent exception from a nested event.
+  return /^(?:at (?:Object\.)?)?invokeGuardedCallbackDev[ @]/.test(frames[caller] ?? '') &&
+    /^(?:at )?invokeGuardedCallback[ @]/.test(frames[caller + 1] ?? '') &&
+    /^(?:at )?beginWork\$\d+[ @]/.test(frames[caller + 2] ?? '');
+}
+
 function errorFields(error: unknown, includeStack = true): { message: string; name?: string; stack?: string } {
   if (error === null || error === undefined) return { message: 'Unknown error' };
   const message = read(error, 'message');
@@ -658,6 +670,12 @@ class Client implements BrowserErrorLogFlushClient {
     try {
       // Browsers can expose a Window proxy as the target; only global errors belong here.
       if (!(read(event, 'target') instanceof Window)) return;
+      // React 18 rethrows the original render error after its debugger replay.
+      // Inspect this listener's stack without reading the application's Error.stack.
+      if (event.isTrusted && isReact18RenderReplay(read(new Error(), 'stack'))) {
+        this.deduplicated++;
+        return;
+      }
       const filename = read(event, 'filename');
       const lineno = read(event, 'lineno');
       const colno = read(event, 'colno');

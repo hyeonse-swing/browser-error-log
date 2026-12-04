@@ -277,6 +277,8 @@ Global JavaScript error capture is on by default. Set `captureGlobalErrors: fals
 
 An uncaptured global error invokes no capture hooks, spends no admission capacity, and increments neither `filtered` nor `dropped`. Explicit `captureException(error, { type: 'javascript' })` remains available. Promise capture follows `captureUnhandledRejections`, and resource-element errors follow the independent `captureResourceErrors` option; other sources keep their own settings. Browser default handling and application listeners continue normally. This changes no wire fields or collector requirements.
 
+The SDK skips native debugger replays that it can identify as React 18 development render retries. Use the React package’s Error Boundary to capture handled render failures with their component stack. Independent browser errors and uncaught root errors still use the global listener.
+
 ## Control automatic promise capture
 
 ```ts
