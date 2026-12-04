@@ -670,11 +670,16 @@ class Client implements BrowserErrorLogFlushClient {
         if (typeof lineno === 'number' && Number.isFinite(lineno) && lineno > 0) context.lineno = lineno;
         if (typeof colno === 'number' && Number.isFinite(colno) && colno > 0) context.colno = colno;
       }
-      this.captureExceptionInternal(error ?? read(event, 'message') ?? 'Script error', {
+      const cause = error ?? read(event, 'message') ?? 'Script error';
+      const capture = () => this.captureExceptionInternal(cause, {
         type: 'javascript', ...(Object.keys(context).length ? { context } : {}),
       }, typeof filename === 'string' && typeof lineno === 'number' && typeof colno === 'number' &&
         Number.isSafeInteger(lineno) && Number.isSafeInteger(colno) && lineno > 0 && colno > 0
         ? { filename, lineno, colno } : undefined);
+      // React 18 development dispatches a native error before calling componentDidCatch.
+      // Let the boundary capture that same Error with its component stack and reference.
+      if (event.isTrusted && error && typeof error === 'object') queueMicrotask(capture);
+      else capture();
     } catch { this.recordDrop('processingError'); /* a failing URL hook must not affect the host app */ }
   };
 

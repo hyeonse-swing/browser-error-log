@@ -50,7 +50,8 @@ export function createSavedQueue(options: PersistentQueueOptions, memoryLimit: n
       try {
         if (bytes > maxStorageBytes) throw new Error('Queue entry exceeds its size limit');
         const entry: Entry | null = JSON.parse(raw);
-        if (entry && Number.isFinite(entry.savedAt) && entry.savedAt <= now && now - entry.savedAt < maxAgeMs &&
+        // A backward wall-clock adjustment cannot make a saved event expire.
+        if (entry && Number.isFinite(entry.savedAt) && entry.savedAt >= 0 && now - entry.savedAt < maxAgeMs &&
           isEventRecord(entry.event) && entry.event.project === project && entry.event.environment === environment &&
           key === prefix + entry.event.eventId) {
           choices.push({ key, bytes, entry });

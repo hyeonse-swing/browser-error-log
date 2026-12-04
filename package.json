@@ -5,7 +5,8 @@
   "type": "module",
   "workspaces": [
     "packages/*",
-    "apps/*"
+    "apps/*",
+    "tests/fixtures/react18"
   ],
   "scripts": {
     "dev": "vite --host 127.0.0.1",

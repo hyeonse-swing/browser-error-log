@@ -3,8 +3,9 @@ import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createServer as createPortProbe } from 'node:net';
 import { copyFile, cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { build } from 'esbuild';
 
@@ -105,6 +106,42 @@ test.afterAll(async () => {
   }
   if (scratch) await rm(scratch, { recursive: true, force: true });
 });
+
+for (const [major, resolveDir] of [[18, resolve('tests/fixtures/react18')], [19, process.cwd()]]) {
+  for (const mode of ['development', 'production']) {
+    test(`React ${major} ${mode} records one boundary error with its lookup reference`, async ({ page }) => {
+      const react = createRequire(join(resolveDir, 'package.json')).resolve('react/package.json');
+      const source = `
+import React from 'react';
+import { createRoot } from 'react-dom/client';
+import { init } from '@ihyeon/browser-error-log';
+import { ErrorBoundary } from '@ihyeon/browser-error-log-react';
+
+const captured = [];
+const client = init({ project: 'react-fixture', transport: batch => { captured.push(...batch.events); } });
+const failure = new Error('Synthetic render failure');
+function BrokenView() { throw failure; }
+createRoot(document.querySelector('main')).render(
+  <ErrorBoundary client={client} useDefaultFallback><BrokenView /></ErrorBoundary>
+);
+window.captured = async () => { await client.flush(); return captured; };
+`;
+      await build({
+        stdin: { contents: source, resolveDir, loader: 'tsx' }, bundle: true, platform: 'browser',
+        outfile: join(publicDir, 'boundary.js'), alias: { react: dirname(react) },
+        define: { 'process.env.NODE_ENV': JSON.stringify(mode) },
+      });
+      await writeFile(join(publicDir, 'boundary.html'), '<!doctype html><main></main><script src="/boundary.js"></script>');
+      await page.goto(origin + '/boundary.html');
+      const reference = page.getByRole('textbox', { name: 'Error reference' });
+      await expect(reference).toBeVisible();
+      const events = (await page.evaluate(() => window.captured())).filter(event => event.message === 'Synthetic render failure');
+      expect(events).toHaveLength(1);
+      expect(events[0]).toMatchObject({ type: 'react', componentStack: expect.stringContaining('BrokenView') });
+      expect(JSON.parse(await reference.inputValue())).toEqual({ project: 'react-fixture', eventId: events[0].eventId });
+    });
+  }
+}
 
 test('maps two captured releases in both viewer details without changing event data', async ({ page }) => {
   const requests = [];
