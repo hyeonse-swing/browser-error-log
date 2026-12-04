@@ -1,7 +1,9 @@
 import { BREADCRUMB_LIMITS, getEventReference, isEventType, type EventReference, type Breadcrumb, type ErrorEventRecord, type EventBatch, type EventType, type Runtime } from '@ihyeon/browser-error-log-protocol';
+import { createSavedQueue, type PersistentQueueOptions } from './saved-queue.js';
 
 export type { Breadcrumb, ErrorEventRecord, EventBatch, EventReference } from '@ihyeon/browser-error-log-protocol';
 export { formatEventReference } from '@ihyeon/browser-error-log-protocol';
+export type { PersistentQueueOptions } from './saved-queue.js';
 
 export interface CaptureExtra {
   type?: EventType;
@@ -67,6 +69,8 @@ export interface BrowserErrorLogOptions {
   transportTimeoutMs?: number;
   /** Holds queued delivery and beacons while navigator.onLine is exactly false; defaults to false. */
   pauseWhileOffline?: boolean;
+  /** Opt in to bounded browser storage for sanitized pending events. */
+  persistentQueue?: PersistentQueueOptions;
   /** Recent event IDs to retain for delivery status lookup, clamped to 0–100; defaults to 0. */
   deliveryStatusLimit?: number;
 }
@@ -292,6 +296,7 @@ class Client implements BrowserErrorLogFlushClient {
   private readonly captureUnhandledRejections: boolean;
   private readonly resourceCaptureEnabled: boolean;
   private readonly pauseWhileOffline: boolean;
+  private readonly savedQueue?: ReturnType<typeof createSavedQueue>;
   private readonly transportTimeoutMs: number;
   private readonly deliveryStatusLimit: number;
   private readonly deliveryStatuses?: Map<string, BrowserErrorLogDeliveryStatus>;
@@ -350,7 +355,7 @@ class Client implements BrowserErrorLogFlushClient {
     this.captureUnhandledRejections = captureFlag(options.captureUnhandledRejections, !minimal);
     this.resourceCaptureEnabled = captureFlag(options.captureResourceErrors, detailed);
     this.consoleCaptureEnabled = captureFlag(options.captureConsole, detailed);
-    this.pauseWhileOffline = options.pauseWhileOffline === true;
+    this.pauseWhileOffline = options.pauseWhileOffline === true || options.persistentQueue !== undefined;
     this.maxQueueSize = boundedNumber(options.maxQueueSize, 1, 100, 50);
     this.maxBatchSize = boundedNumber(options.maxBatchSize, 1, MAX_BATCH_EVENTS, MAX_BATCH_EVENTS);
     this.maxEventsPerMinute = typeof options.maxEventsPerMinute === 'number' && Number.isFinite(options.maxEventsPerMinute)
@@ -368,6 +373,15 @@ class Client implements BrowserErrorLogFlushClient {
     if (typeof options.project !== 'string' || !options.project.slice(0, 80).trim()) throw new Error('project is required');
     if (!options.transport && !options.endpoint) throw new Error('endpoint or transport is required');
     this.endpoint = options.endpoint ? this.absoluteUrl(options.endpoint) : undefined;
+    if (options.persistentQueue) {
+      const environment = this.cleanText(options.environment ?? 'development', 80);
+      this.savedQueue = createSavedQueue(options.persistentQueue, this.maxQueueSize,
+        this.cleanText(options.project, 80), environment.trim() ? environment : 'development', this.endpoint, Boolean(options.transport));
+      for (const event of this.savedQueue?.restore() ?? []) {
+        this.queue.push(event);
+        this.admitDeliveryStatus(event.eventId);
+      }
+    }
     if (this.captureGlobalErrors) window.addEventListener('error', this.onError);
     if (this.resourceCaptureEnabled) window.addEventListener('error', this.onResourceError, true);
     if (this.captureUnhandledRejections) window.addEventListener('unhandledrejection', this.onRejection);
@@ -379,6 +393,7 @@ class Client implements BrowserErrorLogFlushClient {
     if (this.navigationCaptureEnabled) addNavigationClient(this);
     this.interval = setInterval(() => { void this.flush(); }, boundedNumber(options.flushIntervalMs, 10, 60_000, 10_000));
     if (this.endpoint) collectorClients.add(this);
+    if (this.queue.length && !this.isExplicitlyOffline()) queueMicrotask(() => { void this.flush(); });
   }
 
   captureException(error: unknown, extra: CaptureExtra = {}): string | undefined {
@@ -584,6 +599,7 @@ class Client implements BrowserErrorLogFlushClient {
     const pending = active
       ? active.eventIds.filter(id => !active.beaconedIds.has(id) && !active.acceptedIds.has(id) && !active.failedIds.has(id)).length
       : this.inFlight;
+    this.savedQueue?.remove([...this.queue.map(event => event.eventId), ...(active?.eventIds ?? [])]);
     this.recordDrop('destroyed', this.queue.length + pending);
     this.completeFlushEvent('dropped', this.flushCounts?.pending ?? 0);
     if (this.deliveryStatuses) {
@@ -1178,6 +1194,7 @@ class Client implements BrowserErrorLogFlushClient {
     if (this.maxEventsPerMinute !== undefined && admittedAt === undefined) { this.recordDrop('rateLimit'); return false; }
     if (this.queue.length >= this.maxQueueSize) {
       const evicted = this.queue.shift()!;
+      this.savedQueue?.remove([evicted.eventId]);
       this.recordDrop('queueOverflow');
       this.completeFlushEvent('dropped');
       if (this.deliveryStatuses) {
@@ -1185,6 +1202,7 @@ class Client implements BrowserErrorLogFlushClient {
       }
     }
     this.queue.push(finalEvent);
+    this.savedQueue?.save(finalEvent);
     if (this.flushCounts) this.flushCounts.pending++;
     this.admitDeliveryStatus(finalEvent.eventId);
     if (admittedAt !== undefined) this.admittedAt.push(admittedAt);
@@ -1205,6 +1223,7 @@ class Client implements BrowserErrorLogFlushClient {
       if (events.length && bytes + size > maxBytes) break;
       if (!events.length && bytes + size > maxBytes) {
         const oversized = this.queue.shift()!;
+        this.savedQueue?.remove([oversized.eventId]);
         this.recordDrop('payloadTooLarge');
         this.completeFlushEvent('dropped');
         if (this.deliveryStatuses) {
@@ -1291,6 +1310,7 @@ class Client implements BrowserErrorLogFlushClient {
           active?.acceptedIds.add(id);
         }
         this.setDeliveryStatus(eventIds, { state: 'transport-accepted' });
+        this.savedQueue?.remove(eventIds);
         return;
       } catch (error) {
         if (this.destroyed) return;
@@ -1343,6 +1363,7 @@ class Client implements BrowserErrorLogFlushClient {
       if (missing.length) {
         for (const id of missing) this.activeBatch?.failedIds.add(id);
         this.setDeliveryStatus(missing, { state: 'dropped', reason: 'deliveryError' });
+        this.savedQueue?.remove(missing);
       }
     }
   }
@@ -1410,6 +1431,7 @@ class Client implements BrowserErrorLogFlushClient {
       if (active && !sendSnapshot(active.batch.events.filter(event =>
         !active.beaconedIds.has(event.eventId) && !active.acceptedIds.has(event.eventId) && !active.failedIds.has(event.eventId)), events => {
         for (const event of events) active.beaconedIds.add(event.eventId);
+        this.savedQueue?.remove(events.map(event => event.eventId));
         this.sent += events.length;
         this.completeFlushEvent('beaconQueued', events.length);
         if (this.deliveryStatuses) this.setDeliveryStatus(events.map(event => event.eventId), { state: 'beacon-queued' });
@@ -1418,6 +1440,7 @@ class Client implements BrowserErrorLogFlushClient {
       // cannot extend the work or change the batches being delivered.
       sendSnapshot(this.queue.slice(), events => {
         this.queue.splice(0, events.length);
+        this.savedQueue?.remove(events.map(event => event.eventId));
         this.sent += events.length;
         this.completeFlushEvent('beaconQueued', events.length);
         if (this.deliveryStatuses) this.setDeliveryStatus(events.map(event => event.eventId), { state: 'beacon-queued' });
