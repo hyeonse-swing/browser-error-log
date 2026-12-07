@@ -1112,7 +1112,7 @@ class Client implements BrowserErrorLogFlushClient {
       project: this.cleanText(this.options.project, 80),
       environment: environment.trim() ? environment : 'development',
       release: release.trim() ? release : 'unknown',
-      sdkVersion: '0.2.38',
+      sdkVersion: '0.2.39',
       occurredAt: new Date().toISOString(),
       viewId: this.viewId,
       sequence: ++this.sequence,
