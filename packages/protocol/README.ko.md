@@ -48,12 +48,19 @@ function makeBatch(events: ErrorEventRecord[]): EventBatch {
 
 [연동 계약](https://github.com/hyeonse-swing/browser-error-log/blob/main/docs/ko/integration.md)은 HTTP API를 설명합니다. `examples/micro-server`는 영속 SQLite 또는 로그 전용 JSONL 수집기를 구현합니다. 메모리 기반 개발 수집기는 데모입니다.
 
+## 호환성
+
+- **모듈 형식**: ESM(`import`)·CommonJS(`require`)·TypeScript 선언(`.d.ts`)을 제공하며 ES2020 대상으로 빌드합니다. `"sideEffects": false`를 선언하며 런타임 의존성이 없습니다(`@ihyeon/browser-error-log`·React를 설치하지 않음).
+- **최소 환경**: `TextEncoder`를 제공하는 ES2020 JavaScript 런타임. Node.js 24(CI 및 독립 소비 환경)와 브라우저(`@ihyeon/browser-error-log` 경유 Chromium·Firefox·WebKit·iOS 18.6 시뮬레이터 Mobile Safari)에서 검증했습니다.
+- **React·Next.js App Router·SSR**: DOM·React 의존성이 없는 순수 계약과 검증 함수이므로 Node.js 수집기, SSR, Next.js Server/Client Component, React 18·19, 브라우저 모두에서 안전하게 사용할 수 있습니다.
+- **검증하지 않은 환경**: Node.js 24 미만 버전, Deno·Bun·엣지 워커 런타임, `TextEncoder`가 없는 구형 ES5 브라우저.
+
 ## 호스팅과 비용
 
 인프라는 포함되지 않습니다. 호스팅, 서버, 데이터베이스, 스토리지, 대역폭, 도메인, 백업 및 제3자 서비스는 각 운영자가 선택하고 비용을 부담합니다. 요금은 해당 제공업체가 이 프로젝트 및 유지관리자와 독립적으로 청구합니다.
 
 ## AI와 함께 적용하기
 
-이 패키지에는 `ai/skills/browser-error-log/`의 휴대 가능한 `SKILL.md`와 참조가 포함됩니다. 폴더 전체를 소비 프로젝트의 `.agents/skills/` 등 사용 중인 에이전트의 프로젝트 스킬 폴더로 복사하고 기존 맞춤 설정은 보존하세요. 자세한 사용법은 설치본의 `ai/docs/ai.md`, 실제 API는 설치된 타입 선언에서 확인합니다.
+프로토콜 단독 설치 크기를 작게 유지하기 위해 이 패키지는 간결한 `ai/llms.txt`와 `ai/manifest.json` 안내 파일만 포함합니다. 전체 휴대 스킬(`skills/browser-error-log/`, `references/collector.md` 포함)은 `@ihyeon/browser-error-log` 패키지와 [GitHub 저장소](https://github.com/hyeonse-swing/browser-error-log/tree/main/skills/browser-error-log)에서 확인할 수 있습니다. 실제 API는 설치된 타입 선언에서 확인합니다.
 
-`ai/docs/preset-performance-2026-11-17.ko.md`와 `ai/docs/benchmarks/`에는 브라우저 SDK **0.2.13**의 실측·원시값이 있습니다. 후속 패키지에 포함돼도 새 버전의 성능 수치로 바뀌지 않습니다. 문서 제공으로 에이전트나 모델 호출이 자동 실행되지는 않습니다.
+[0.2.13 프리셋 성능 보고서](https://github.com/hyeonse-swing/browser-error-log/blob/main/docs/preset-performance-2026-11-17.ko.md)와 [벤치마크 원시 데이터](https://github.com/hyeonse-swing/browser-error-log/tree/main/docs/benchmarks/2026-11-17-presets)는 npm tarball 대신 GitHub 저장소에 보관합니다. 문서 제공으로 에이전트나 모델 호출이 자동 실행되지는 않습니다.

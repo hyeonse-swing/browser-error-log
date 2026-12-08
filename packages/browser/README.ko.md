@@ -421,12 +421,20 @@ const errorLog = init({
 
 수명 주기 이벤트와 beacon 수락은 최선형 전송이며 수집기 저장 완료를 뜻하지 않습니다. [브라우저 API 문서](https://developer.mozilla.org/en-US/docs/Web/API/Navigator/sendBeacon#legacy_events)에서 설명하듯 모바일 브라우저 프로세스 종료 시 이벤트 자체가 발생하지 않을 수 있습니다. 이 보완 경로가 탭 종료나 프로세스 종료 시 전달을 보장하지는 않습니다.
 
+## 호환성
+
+- **모듈 형식**: ESM(`import`)·CommonJS(`require`)·TypeScript 선언(`.d.ts`)을 제공하며 ES2020 대상으로 빌드합니다. `"sideEffects": false`를 선언하며 import 시점의 부작용은 없습니다(계측은 `init()` 호출 시 시작).
+- **최소 환경**: `fetch`, `Promise`, `URL`, `AbortController`를 지원하는 ES2020 브라우저(`navigator.sendBeacon`은 지원 시 사용). 런타임 프레임워크 의존성이 없으며 React가 필요하지 않습니다.
+- **검증한 브라우저**: Playwright 기반 데스크톱 Chromium·Firefox·WebKit(`npm run check:browser`), 그리고 iOS 18.6 시뮬레이터 Mobile Safari에서 오류 수집·오프라인→온라인 동일 `eventId` 재전송·`pagehide`/`sendBeacon` 전송을 확인했습니다.
+- **React·Next.js App Router·SSR**: SSR에서 import 및 `init()` 호출이 안전합니다(서버 오류를 수집하지 않는 no-op 클라이언트 반환). React 18·19 및 Next.js App Router(Next.js 16.5.1 + `@ihyeon/browser-error-log-react`)의 브라우저/클라이언트 진입점에서 동작을 확인했습니다.
+- **검증하지 않은 환경**: 물리 iOS/Android 실기기, 네이티브 임베디드 WebView(`WKWebView`·Android `WebView`), Android 에뮬레이터 Chrome, 구형 ES5/IE 브라우저, Web Worker·Service Worker, SSR no-op 외 비브라우저 런타임.
+
 ## 호스팅과 비용
 
 이 프로젝트는 관리형 모니터링 서비스가 아닌 소프트웨어를 제공합니다. 인프라는 포함되지 않습니다. 호스팅, 서버, 데이터베이스, 스토리지, 대역폭, 도메인, 백업 및 제3자 서비스는 각 운영자가 선택하고 비용을 부담합니다. 요금은 해당 제공업체가 이 프로젝트 및 유지관리자와 독립적으로 청구합니다. 자체 호스팅이 무료 인프라를 뜻하지는 않습니다.
 
 ## AI와 함께 적용하기
 
-이 패키지에는 `ai/skills/browser-error-log/`의 휴대 가능한 `SKILL.md`와 참조가 포함됩니다. 폴더 전체를 소비 프로젝트의 `.agents/skills/` 등 사용 중인 에이전트의 프로젝트 스킬 폴더로 복사하고 기존 맞춤 설정은 보존하세요. 자세한 사용법은 설치본의 `ai/docs/ai.md`, 실제 API는 설치된 타입 선언에서 확인합니다.
+이 패키지에는 `ai/skills/browser-error-log/`의 휴대 가능한 `SKILL.md`와 참조, `ai/docs/ai.md`, `ai/llms.txt`, `ai/manifest.json`이 포함됩니다. 스킬 폴더 전체를 소비 프로젝트의 `.agents/skills/` 등 사용 중인 에이전트의 프로젝트 스킬 폴더로 복사하고 기존 맞춤 설정은 보존하세요. 자세한 사용법은 설치본의 `ai/docs/ai.md`, 실제 API는 설치된 타입 선언에서 확인합니다.
 
-`ai/docs/preset-performance-2026-11-17.ko.md`와 `ai/docs/benchmarks/`에는 브라우저 SDK **0.2.13**의 실측·원시값이 있습니다. 후속 패키지에 포함돼도 새 버전의 성능 수치로 바뀌지 않습니다. 문서 제공으로 에이전트나 모델 호출이 자동 실행되지는 않습니다.
+[0.2.13 프리셋 성능 보고서](https://github.com/hyeonse-swing/browser-error-log/blob/main/docs/preset-performance-2026-11-17.ko.md)와 [벤치마크 원시·요약 데이터](https://github.com/hyeonse-swing/browser-error-log/tree/main/docs/benchmarks/2026-11-17-presets), 재현 스크립트는 npm tarball 대신 GitHub 저장소에 보관합니다. 후속 버전에서 링크해도 0.2.13 측정값이 새 버전 수치로 바뀌지는 않습니다. 문서 제공으로 에이전트나 모델 호출이 자동 실행되지는 않습니다.

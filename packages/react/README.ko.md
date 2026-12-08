@@ -75,12 +75,20 @@ SSR 프레임워크에서는 클라이언트 진입점을 사용하세요. 서�
 
 수집 기록은 `http://127.0.0.1:4319/`에서 확인할 수 있습니다. 외부 배포에는 자체 HTTPS 수집기와 [자체 호스팅 가이드](https://github.com/hyeonse-swing/browser-error-log/blob/main/docs/ko/micro-server.md)를 사용하세요. 뷰어 암호를 브라우저 코드에 넣지 마세요.
 
+## 호환성
+
+- **모듈 형식**: ESM(`import`)·CommonJS(`require`)·TypeScript 선언(`.d.ts`)을 제공하며 ES2020 대상으로 빌드합니다. `"sideEffects": false`를 선언하고 ESM·CJS 출력 모두 최상단에 `"use client";` 지시어를 포함합니다.
+- **React**: peer 의존성은 `react: >=18 <20`입니다. React 18(픽스처 테스트)과 React 19(단위 테스트 및 신규 소비 환경)에서 검증했습니다.
+- **Next.js App Router 및 SSR**: Next.js 16.5.1(Turbopack·webpack 프로덕션 빌드)에서 Server Component가 `ErrorBoundary`를 직접 import하고, Playwright Chromium에서 클라이언트 렌더 오류가 fallback과 로컬 수집기에 기록되는 것을 확인했습니다. SSR에서 import는 안전하며 `ErrorBoundary`는 서버 오류가 아닌 클라이언트 React 렌더 오류(`componentDidCatch`)를 처리합니다.
+- **브라우저·최소 환경**: `@ihyeon/browser-error-log`(ES2020 브라우저)와 React 18·19 환경을 따릅니다. Chromium(Playwright)과 jsdom에서 검증했습니다.
+- **검증하지 않은 환경**: React 17 이하, React 20 이상, React Native, Preact/compat, Next.js Pages Router, Remix·Astro·Expo, 물리 모바일 실기기.
+
 ## 호스팅과 비용
 
 인프라는 포함되지 않습니다. 호스팅, 서버, 데이터베이스, 스토리지, 대역폭, 도메인, 백업 및 제3자 서비스는 각 운영자가 선택하고 비용을 부담합니다. 요금은 해당 제공업체가 이 프로젝트 및 유지관리자와 독립적으로 청구합니다.
 
 ## AI와 함께 적용하기
 
-이 패키지에는 `ai/skills/browser-error-log/`의 휴대 가능한 `SKILL.md`와 참조가 포함됩니다. 폴더 전체를 소비 프로젝트의 `.agents/skills/` 등 사용 중인 에이전트의 프로젝트 스킬 폴더로 복사하고 기존 맞춤 설정은 보존하세요. 자세한 사용법은 설치본의 `ai/docs/ai.md`, 실제 API는 설치된 타입 선언에서 확인합니다.
+이 패키지는 스킬 파일 중복 배포를 줄이기 위해 간결한 `ai/llms.txt`와 `ai/manifest.json` 안내 파일만 포함합니다. 전체 휴대 스킬(`ai/skills/browser-error-log/`)과 `ai/docs/ai.md`는 직접 의존성인 `@ihyeon/browser-error-log` 안에 함께 설치됩니다(`node_modules/@ihyeon/browser-error-log/ai/skills/browser-error-log`를 프로젝트의 `.agents/skills/`로 복사). 실제 API는 설치된 타입 선언에서 확인합니다.
 
-`ai/docs/preset-performance-2026-11-17.ko.md`와 `ai/docs/benchmarks/`에는 브라우저 SDK **0.2.13**의 실측·원시값이 있습니다. 후속 패키지에 포함돼도 새 버전의 성능 수치로 바뀌지 않습니다. 문서 제공으로 에이전트나 모델 호출이 자동 실행되지는 않습니다.
+[0.2.13 프리셋 성능 보고서](https://github.com/hyeonse-swing/browser-error-log/blob/main/docs/preset-performance-2026-11-17.ko.md)와 [벤치마크 원시 데이터](https://github.com/hyeonse-swing/browser-error-log/tree/main/docs/benchmarks/2026-11-17-presets)는 npm tarball 대신 GitHub 저장소에 보관합니다. 문서 제공으로 에이전트나 모델 호출이 자동 실행되지는 않습니다.

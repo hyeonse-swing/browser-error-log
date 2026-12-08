@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -76,7 +76,16 @@ execFileSync(process.execPath, ['--input-type=module', '-e', `
 const peers = pack(['react', '@types/react', 'csstype'].map(p => join(root, 'node_modules', p)), scratch);
 const consumer = createConsumer('react-smoke');
 npm(['install', ...tarballs, ...peers], consumer);
-for (const pkg of packages) verifyAiBundle(join(consumer, 'node_modules', pkg));
+for (const pkg of packages) {
+  const pkgDir = join(consumer, 'node_modules', pkg);
+  verifyAiBundle(pkgDir);
+  const manifest = JSON.parse(readFileSync(join(pkgDir, 'package.json'), 'utf8'));
+  if (manifest.sideEffects !== false) throw new Error(`${pkg} must declare sideEffects: false`);
+}
+for (const entry of ['dist/index.js', 'dist/index.cjs']) {
+  const content = readFileSync(join(consumer, 'node_modules/@ihyeon/browser-error-log-react', entry), 'utf8');
+  if (!content.startsWith('"use client";')) throw new Error(`React adapter ${entry} must start with "use client";`);
+}
 writeFileSync(join(consumer, 'consumer.tsx'), `import { init, formatEventReference, type TransportContext, type BrowserErrorLogClient, type BrowserErrorLogBreadcrumbClient, type BrowserErrorLogDiagnosticsClient, type BrowserErrorLogDeliveryClient, type BrowserErrorLogDeliveryStatus, type BrowserErrorLogDiagnostics, type BrowserErrorLogDropReason } from '@ihyeon/browser-error-log';
 import { ErrorBoundary } from '@ihyeon/browser-error-log-react';
 import { EVENT_LABELS, type EventBatch } from '@ihyeon/browser-error-log-protocol';
