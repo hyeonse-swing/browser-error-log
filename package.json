@@ -43,6 +43,8 @@
     "react": "19.3.0",
     "react-dom": "19.3.0"
   },
+  "license": "MIT",
+  "author": "Hyeonse Im",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/hyeonse-swing/browser-error-log.git"
@@ -52,6 +54,6 @@
     "url": "https://github.com/hyeonse-swing/browser-error-log/issues"
   },
   "engines": {
-    "node": ">=24.22.1 <25"
+    "node": "^22.22.3 || ^24.22.3 || >=26.0.0"
   }
 }

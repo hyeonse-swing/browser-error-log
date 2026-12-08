@@ -1,7 +1,18 @@
 {$MICRO_DOMAIN} {
-  request_body {
-    max_size 64KiB
-  }
   encode gzip
-  reverse_proxy collector:4319
+
+  @source_maps path /api/source-maps
+  handle @source_maps {
+    request_body {
+      max_size 12MB
+    }
+    reverse_proxy collector:4319
+  }
+
+  handle {
+    request_body {
+      max_size 64KiB
+    }
+    reverse_proxy collector:4319
+  }
 }

@@ -2,7 +2,7 @@
 
 English | [한국어](https://github.com/hyeonse-swing/browser-error-log/blob/main/packages/protocol/README.ko.md)
 
-Versioned TypeScript contracts for Browser Error Log SDKs, collectors, and viewers. Use them when connecting the SDK to your own backend or implementing a viewer data source.
+Versioned TypeScript contracts for Browser Error Log SDKs, collectors, and viewers. Use them when connecting the SDK to your own backend or implementing a viewer data source. See the [@ihyeon QA Suite compatibility hub](https://qa.hyeonse.dev/) for cross-package pairing.
 
 Install directly when implementing your own collector or viewer; `@ihyeon/browser-error-log` also brings this package in as a dependency:
 

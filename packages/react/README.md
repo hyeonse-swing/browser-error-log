@@ -2,7 +2,7 @@
 
 English | [한국어](https://github.com/hyeonse-swing/browser-error-log/blob/main/packages/react/README.ko.md)
 
-A React Error Boundary for Browser Error Log. It forwards render errors and React component stacks to an existing browser SDK client, so React errors use the same collector and collection policies as the rest of your app.
+A React Error Boundary for Browser Error Log. It forwards render errors and React component stacks to an existing browser SDK client, so React errors use the same collector and collection policies as the rest of your app. See the [@ihyeon QA Suite compatibility hub](https://qa.hyeonse.dev/) for cross-package pairing.
 
 The declared React peer range is `>=18 <20`; this range is not a claim of verification against every React version or framework.
 

@@ -9,6 +9,7 @@
     "self-hosted"
   ],
   "license": "MIT",
+  "author": "Hyeonse Im",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"
