@@ -12,7 +12,7 @@ The MIT-licensed browser SDK, React adapter, and protocol are published separate
 
 ## Start with persistent storage
 
-Use Node.js 24.22.1 or a later 24.x patch and npm. With nvm, run `nvm install` and `nvm use` in the cloned repository before `npm ci` to select the version in [`.nvmrc`](.nvmrc).
+Use Node.js 24.22.3 or a later 24.x patch (or Node `^22.22.3` / `>=26.0.0`) and npm. With nvm, run `nvm install` and `nvm use` in the cloned repository before `npm ci` to select the version in [`.nvmrc`](.nvmrc).
 
 ```sh
 git clone https://github.com/hyeonse-swing/browser-error-log.git
@@ -102,7 +102,7 @@ In the self-hosted SQLite viewer, CI can register hidden maps for each release b
 
 ## AI-assisted integration
 
-Use the [portable integration skill](skills/browser-error-log/SKILL.md) with an existing coding agent. All three npm packages include `ai/` with the skill, its self-contained references, the measured 0.2.13 performance report, raw results and reproduction scripts. See the [AI guide](docs/ai.md) for local copy instructions and version checks.
+Use the [portable integration skill](skills/browser-error-log/SKILL.md) with an existing coding agent. `@ihyeon/browser-error-log` ships the full portable skill and references under `ai/`; `@ihyeon/browser-error-log-protocol` and `@ihyeon/browser-error-log-react` ship `ai/llms.txt` discovery pointers. See the [AI guide](docs/ai.md) for local copy instructions and version checks.
 
 ## Why use it
 

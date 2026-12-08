@@ -2,7 +2,7 @@
 
 English | [한국어](https://github.com/hyeonse-swing/browser-error-log/blob/main/packages/browser/README.ko.md)
 
-A small browser error SDK for a collector you control. Use your own backend or the repository's self-hosted Node.js collector, which stores events in SQLite or rotating JSONL files.
+A small browser error SDK for a collector you control. Use your own backend or the repository's self-hosted Node.js collector, which stores events in SQLite or rotating JSONL files. Works standalone; when pairing with other `@ihyeon` QA tools, see the [@ihyeon QA Suite compatibility hub](https://qa.hyeonse.dev/).
 
 ## Why use it?
 
@@ -367,13 +367,13 @@ This option is off by default and is read once at initialization. When enabled a
 
 The browser's `online` event starts a flush when it no longer reports offline, without waiting for the interval. Pending events keep their original IDs, timestamps, context, and breadcrumb snapshots. Collection, `beforeSend`, queue overflow, rate limits, and deduplication keep their usual behavior; merely waiting offline does not increase `dropped`. `destroy()` removes the reconnect listener and discards pending events as usual.
 
+This uses only the browser's connectivity hint and sends no reachability probes. Missing or unreadable status permits normal delivery. As the [HTML standard explains](https://html.spec.whatwg.org/multipage/system-state.html#navigator.online), online status does not prove Internet or collector access, so ordinary delivery failures can still exhaust retries. With `pauseWhileOffline` alone, storage remains memory-only: queue overflow, page reload/closure, or destruction can lose events. No wire fields or collector upgrade are required.
+
 ### Restore pending events after closing a tab
 
 To opt in, set `persistentQueue: { key: 'support-queue', maxEvents: 20, maxAgeMs: 86400000 }`. Use the same queue key when opening the app again. The SDK scopes browser storage by key, project, environment and endpoint, saves only events accepted after sanitization and `beforeSend`, and restores their original event IDs. This option also pauses delivery when the browser reports it is offline.
 
 The queue keeps up to 256 KiB per scope. Its event count is bounded by `maxQueueSize`, and entries expire after one day by default or at most seven days. Storage access failures leave the in-memory queue usable. The endpoint must omit credentials, query parameters and fragments. The collector should deduplicate by `(project, eventId)`, including when two tabs restore the same event.
-
-This uses only the browser's connectivity hint and sends no reachability probes. Missing or unreadable status permits normal delivery. As the [HTML standard explains](https://html.spec.whatwg.org/multipage/system-state.html#navigator.online), online status does not prove Internet or collector access, so ordinary delivery failures can still exhaust retries. Storage remains memory-only: queue overflow, page reload/closure, or destruction can lose events. No wire fields or collector upgrade are required.
 
 ## Inspect SDK collection and delivery
 

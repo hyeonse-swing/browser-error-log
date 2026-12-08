@@ -21,6 +21,18 @@ const MIME_TYPES: Record<string, string> = {
   '.json': 'application/json; charset=utf-8',
 };
 
+function applyViewerSecurityHeaders(res: ServerResponse, includeCsp: boolean): void {
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+  if (includeCsp) {
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
+    );
+  }
+}
+
 function json(res: ServerResponse, status: number, body: unknown): void {
   if (res.writableEnded || res.destroyed) return;
   res.statusCode = status;
@@ -220,6 +232,7 @@ async function staticFile(res: ServerResponse, config: MicroConfig, rawPath: str
       res.setHeader('Content-Type', mime);
       res.setHeader('Cache-Control', 'no-store');
       res.setHeader('X-Content-Type-Options', 'nosniff');
+      applyViewerSecurityHeaders(res, mime.startsWith('text/html'));
       res.end(content);
     } finally { await handle.close(); }
   } catch {
@@ -229,11 +242,16 @@ async function staticFile(res: ServerResponse, config: MicroConfig, rawPath: str
 
 export function createMicroServer(config: MicroConfig, storage: MicroStorage): Server {
   let windowStart = Date.now();
-  let requests = 0;
+  let ingestRequests = 0;
+  let viewerRequests = 0;
   const server = createServer((req, res) => {
     void (async () => {
       const now = Date.now();
-      if (now - windowStart >= 60_000) { windowStart = now; requests = 0; }
+      if (now - windowStart >= 60_000) {
+        windowStart = now;
+        ingestRequests = 0;
+        viewerRequests = 0;
+      }
       const address = server.address();
       const port = address && typeof address !== 'string' ? address.port : config.port;
       if (!validHost(req, config, port)) return json(res, 403, { error: 'Host not allowed' });
@@ -265,17 +283,19 @@ export function createMicroServer(config: MicroConfig, storage: MicroStorage): S
         res.end();
         return;
       }
-      if (pathname === '/api/events' && req.method === 'POST' && origin) {
+      const isEventIngest = pathname === '/api/events' && req.method === 'POST';
+      if (isEventIngest && origin) {
         res.setHeader('Access-Control-Allow-Origin', origin);
         res.setHeader('Access-Control-Expose-Headers', 'Retry-After');
         res.setHeader('Vary', 'Origin');
       }
-      if (++requests > config.requestsPerMinute) {
+      const bucketCount = isEventIngest ? ++ingestRequests : ++viewerRequests;
+      if (bucketCount > config.requestsPerMinute) {
         res.setHeader('Retry-After', String(Math.max(1, Math.ceil((60_000 - (now - windowStart)) / 1000))));
         return json(res, 429, { error: 'Rate limit exceeded' });
       }
       if (pathname === '/api/health' && req.method === 'GET') return json(res, 200, { ok: true });
-      if (pathname === '/api/events' && req.method === 'POST') {
+      if (isEventIngest) {
         if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] ?? '')) return json(res, 415, { error: 'application/json required' });
         const declaredLength = req.headers['content-length'];
         if (declaredLength !== undefined && Number(declaredLength) > MAX_BODY_BYTES) {
@@ -333,6 +353,7 @@ export function createMicroServer(config: MicroConfig, storage: MicroStorage): S
         res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
         res.setHeader('Cache-Control', 'no-store');
         res.setHeader('X-Content-Type-Options', 'nosniff');
+        applyViewerSecurityHeaders(res, false);
         res.end(`window.__ERROR_LOG_VIEWER_CONFIG__=${JSON.stringify({ mode: 'live', title: 'Browser Error Log', sourceMapRegistry: sourceMapEnabled(config, storage) })};`);
         return;
       }
@@ -378,6 +399,7 @@ export function createMicroServer(config: MicroConfig, storage: MicroStorage): S
         res.setHeader('Content-Type', 'text/html; charset=utf-8');
         res.setHeader('Cache-Control', 'no-store');
         res.setHeader('X-Content-Type-Options', 'nosniff');
+        applyViewerSecurityHeaders(res, true);
         res.end('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Browser Error Log</title><label for="language"><span data-i18n="language">Language</span> <select id="language"><option value="en">English</option><option value="ko">한국어</option></select></label><h1>Browser Error Log</h1><p data-i18n="logOnly">JSONL log-only mode is enabled. The event query API and live viewer are unavailable.</p><p><a href="/install.html" data-i18n="heading">Connect the SDK</a></p><script type="module" src="/install.js"></script></html>');
         return;
       }
