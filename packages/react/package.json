@@ -1,6 +1,6 @@
 {
   "name": "@ihyeon/browser-error-log-react",
-  "version": "0.2.39",
+  "version": "0.2.40",
   "description": "A React Error Boundary adapter for the self-hosted Browser Error Log SDK.",
   "keywords": [
     "react",
@@ -26,7 +26,7 @@
     "react": ">=18 <20"
   },
   "dependencies": {
-    "@ihyeon/browser-error-log": "0.2.39"
+    "@ihyeon/browser-error-log": "0.2.40"
   },
   "files": [
     "dist",
