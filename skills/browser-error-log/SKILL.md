@@ -15,7 +15,7 @@ Work in the consumer's existing app and preserve its framework and request scope
 
 Prefer the least collection needed for the user's task; preserve an explicitly selected preset. `minimal` disables automatic monitoring and stacks, `standard` preserves the original automatic error defaults, and `detailed` includes additional diagnostics. Individual boolean flags override the preset. Mode selection changes runtime behavior, not the downloaded SDK file.
 
-Before describing performance, read the measurement conditions in the installed package's `ai/docs/preset-performance-2026-11-17.ko.md` when available. Those are synthetic 0.2.13 results, not predicted savings for the user's app. A short local comparison must use the same workload, distinguish JS heap from renderer RSS, and measure actual request-body bytes.
+Before describing performance, read the measurement conditions in the [0.2.13 preset performance report](https://github.com/hyeonse-swing/browser-error-log/blob/main/docs/preset-performance-2026-11-17.ko.md) (and its raw data/scripts in the repository). Those are synthetic 0.2.13 results, not predicted savings for the user's app. A short local comparison must use the same workload, distinguish JS heap from renderer RSS, and measure actual request-body bytes.
 
 ## Prove the integration
 

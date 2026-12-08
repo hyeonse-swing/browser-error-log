@@ -75,12 +75,20 @@ Use a client entry point in SSR frameworks. Importing the SDK on the server is s
 
 Open `http://127.0.0.1:4319/` to inspect collected events. For an externally accessible deployment, use your own HTTPS collector and the [self-hosting guide](https://github.com/hyeonse-swing/browser-error-log/blob/main/docs/micro-server.md). Never put the viewer password in browser code.
 
+## Compatibility
+
+- **Module formats**: Dual ESM (`import`) and CommonJS (`require`) with TypeScript declarations (`.d.ts`), ES2020 output, `"sideEffects": false`, and a top-level `"use client";` directive in both ESM and CJS bundles.
+- **React**: Peer dependency `react: >=18 <20`. Verified with React 18 (fixture tests) and React 19 (unit tests and fresh consumer checks).
+- **Next.js App Router & SSR**: Verified on Next.js 16.5.1 (Turbopack and webpack builds) with a Server Component importing `ErrorBoundary` and Playwright Chromium capturing a client render error into the fallback and local collector. Importing during SSR is safe; `ErrorBoundary` handles client-side React render errors (`componentDidCatch`), not server-side errors.
+- **Browsers & minimum environments**: Requires an ES2020 browser environment supported by `@ihyeon/browser-error-log` and React 18/19. Verified in Chromium (Playwright) and jsdom.
+- **Not verified**: React 17 or earlier, React 20+, React Native, Preact/compat, Next.js Pages Router, Remix/Astro/Expo, and physical mobile devices.
+
 ## Hosting and costs
 
 Infrastructure is not included. Hosting, servers, databases, storage, bandwidth, domains, backups, and third-party services are selected and paid for by each operator. Any charges are billed independently by their providers, not by this project or its maintainers.
 
 ## AI-assisted integration
 
-This package includes `ai/skills/browser-error-log/` with a portable `SKILL.md` and references. Copy the whole folder into your project’s `.agents/skills/` (or your agent’s project skill directory), preserving any existing customization. Read `ai/docs/ai.md` before integrating. The installed declarations remain the API authority.
+This package ships a compact `ai/llms.txt` and `ai/manifest.json` pointer to avoid duplicating the skill files across packages. The full portable skill (`ai/skills/browser-error-log/`) and `ai/docs/ai.md` are installed via its direct dependency `@ihyeon/browser-error-log` (copy `node_modules/@ihyeon/browser-error-log/ai/skills/browser-error-log` into your project's `.agents/skills/`). The installed declarations remain the API authority.
 
-The `ai/docs/preset-performance-2026-11-17.ko.md` report and `ai/docs/benchmarks/` raw data describe the browser SDK **0.2.13** experiment. A later package version does not turn those measurements into results for that newer version. These files add no agent runtime or model calls.
+The [0.2.13 preset performance report](https://github.com/hyeonse-swing/browser-error-log/blob/main/docs/preset-performance-2026-11-17.ko.md) and [benchmark raw data](https://github.com/hyeonse-swing/browser-error-log/tree/main/docs/benchmarks/2026-11-17-presets) live in the GitHub repository rather than inside npm tarballs. These files add no agent runtime or model calls.

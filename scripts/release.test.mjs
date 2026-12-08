@@ -124,14 +124,15 @@ test('fresh consumer install has a finite wait budget and rethrows the final exa
 });
 
 test('docs-only changes skip; packed package docs and release inputs trigger', () => {
-  for (const path of ['README.md', 'docs/releasing.md', 'docs/ko/releasing.md', 'apps/viewer/src/App.tsx']) {
+  for (const path of ['README.md', 'docs/releasing.md', 'docs/ko/releasing.md', 'apps/viewer/src/App.tsx',
+    'docs/preset-performance-2026-11-17.ko.md', 'docs/benchmarks/2026-11-17-presets/raw.json',
+    'scripts/benchmark-sdk-presets.mjs']) {
     assert.equal(isReleaseRelevantPath(path), false, path);
   }
   for (const path of ['packages/browser/src/index.ts', 'packages/react/README.ko.md',
     'scripts/build-sdk.mjs', 'scripts/release-publish.mjs', '.github/workflows/publish.yml',
     'scripts/build-ai-docs.mjs', 'scripts/verify-ai-bundle.mjs', 'docs/ai.md', 'llms.txt',
-    'skills/browser-error-log/references/integration.md',
-    'docs/benchmarks/2026-11-17-presets/raw.json']) {
+    'skills/browser-error-log/references/integration.md']) {
     assert.equal(isReleaseRelevantPath(path), true, path);
   }
   assert.equal(decideRelease({ tagExists: false, published: true, paths: ['README.md'] }), 'skip');

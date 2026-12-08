@@ -421,12 +421,20 @@ The SDK attempts the same bounded beacon on `window.pagehide` as a supplementary
 
 Lifecycle events and beacon acceptance are best effort, not collector storage acknowledgements. As described in the [browser API documentation](https://developer.mozilla.org/en-US/docs/Web/API/Navigator/sendBeacon#legacy_events), lifecycle events may be absent when a mobile browser is terminated. This supplementary path does not guarantee delivery on tab closure or process termination.
 
+## Compatibility
+
+- **Module formats**: Dual ESM (`import`) and CommonJS (`require`) with TypeScript declarations (`.d.ts`), ES2020 output, and `"sideEffects": false` (no top-level side effects on import; instrumentation runs only when `init()` is called).
+- **Minimum environments**: ES2020 browsers with `fetch`, `Promise`, `URL`, and `AbortController` (`navigator.sendBeacon` used when available). Zero runtime framework dependencies; React is not required.
+- **Browsers verified**: Desktop Chromium, Firefox, and WebKit via Playwright (`npm run check:browser`); iOS 18.6 Simulator Mobile Safari verified for error capture, offline→online queued delivery preserving `eventId`, and `pagehide`/`sendBeacon` flush.
+- **React, Next.js App Router, and SSR**: Safe to import and call `init()` during SSR (returns an inert no-op client without collecting server errors). Works in browser/client entry points with React 18/19 and Next.js App Router (verified on Next.js 16.5.1 alongside `@ihyeon/browser-error-log-react`).
+- **Not verified**: Physical iOS/Android hardware, embedded native WebViews (`WKWebView` / Android `WebView`), Android emulator Chrome, legacy ES5/IE browsers, Web Workers / Service Workers, and non-browser server runtimes beyond SSR no-op safety.
+
 ## Hosting and costs
 
 This project distributes software, not a managed monitoring service. Infrastructure is not included. Hosting, servers, databases, storage, bandwidth, domains, backups, and third-party services are selected and paid for by each operator. Any charges are billed independently by their providers, not by this project or its maintainers. Self-hosting does not mean that your infrastructure is free.
 
 ## AI-assisted integration
 
-This package includes `ai/skills/browser-error-log/` with a portable `SKILL.md` and references. Copy the whole folder into your project’s `.agents/skills/` (or your agent’s project skill directory), preserving any existing customization. Read `ai/docs/ai.md` before integrating. The installed declarations remain the API authority.
+This package includes `ai/skills/browser-error-log/` with a portable `SKILL.md` and references, plus `ai/docs/ai.md`, `ai/llms.txt`, and `ai/manifest.json`. Copy the whole skill folder into your project’s `.agents/skills/` (or your agent’s project skill directory), preserving any existing customization. Read `ai/docs/ai.md` before integrating. The installed declarations remain the API authority.
 
-The `ai/docs/preset-performance-2026-11-17.ko.md` report and `ai/docs/benchmarks/` raw data describe the browser SDK **0.2.13** experiment. A later package version does not turn those measurements into results for that newer version. These files add no agent runtime or model calls.
+The [0.2.13 preset performance report](https://github.com/hyeonse-swing/browser-error-log/blob/main/docs/preset-performance-2026-11-17.ko.md), [raw/summary benchmark data](https://github.com/hyeonse-swing/browser-error-log/tree/main/docs/benchmarks/2026-11-17-presets), and reproduction scripts are kept in the GitHub repository rather than shipped in npm tarballs. A later package version does not turn those 0.2.13 measurements into results for that newer version. These files add no agent runtime or model calls.

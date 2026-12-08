@@ -1,3 +1,5 @@
+'use client';
+
 import * as React from 'react';
 import { formatEventReference, type BrowserErrorLogClient, type BrowserErrorLogReferenceClient, type CaptureExtra, type EventReference } from '@ihyeon/browser-error-log';
 

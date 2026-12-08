@@ -36,9 +36,17 @@ async function consumer(name, dependencies, expectedPackages, esm, cjs, typescri
     },
   });
   for (const pkg of PACKAGES.filter(pkg => expectedPackages.includes(pkg.name))) {
-    const installed = JSON.parse(readFileSync(join(dir, 'node_modules', pkg.name, 'package.json'), 'utf8'));
+    const pkgDir = join(dir, 'node_modules', pkg.name);
+    const installed = JSON.parse(readFileSync(join(pkgDir, 'package.json'), 'utf8'));
     if (installed.version !== version) throw new Error(`${name} installed ${pkg.name}@${installed.version}`);
-    verifyAiBundle(join(dir, 'node_modules', pkg.name));
+    if (installed.sideEffects !== false) throw new Error(`${pkg.name} must declare sideEffects: false`);
+    if (pkg.name === '@ihyeon/browser-error-log-react') {
+      for (const entry of ['dist/index.js', 'dist/index.cjs']) {
+        const content = readFileSync(join(pkgDir, entry), 'utf8');
+        if (!content.startsWith('"use client";')) throw new Error(`React adapter ${entry} must start with "use client";`);
+      }
+    }
+    verifyAiBundle(pkgDir);
   }
   execFileSync(process.execPath, ['--input-type=module', '-e', esm], { cwd: dir, stdio: 'inherit' });
   execFileSync(process.execPath, ['-e', cjs], { cwd: dir, stdio: 'inherit' });

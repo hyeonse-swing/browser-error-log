@@ -1,14 +1,53 @@
 import { build } from 'esbuild';
 import { execFileSync } from 'node:child_process';
-import { cp, mkdir, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
-const base = { bundle: true, platform: 'browser', target: ['es2020'], sourcemap: true, minify: true, tsconfig: 'tsconfig.json', logLevel: 'warning' };
+
+const tsconfig = JSON.parse(await readFile('tsconfig.json', 'utf8'));
+const tsconfigRaw = JSON.stringify({
+  ...tsconfig,
+  compilerOptions: { ...tsconfig.compilerOptions, useDefineForClassFields: false },
+});
+const base = {
+  bundle: true,
+  platform: 'browser',
+  target: ['es2020'],
+  sourcemap: false,
+  minify: true,
+  tsconfigRaw,
+  logLevel: 'warning',
+};
+
+await rm('dist/types', { recursive: true, force: true });
+
 for (const [pkg, source] of [['protocol', 'index.ts'], ['browser', 'index.ts'], ['react', 'index.tsx']]) {
   const dir = `packages/${pkg}/dist`;
+  await rm(dir, { recursive: true, force: true });
   await mkdir(dir, { recursive: true });
+  const external = pkg === 'react'
+    ? ['react', 'react/jsx-runtime', '@ihyeon/browser-error-log']
+    : ['react', 'react/jsx-runtime'];
   for (const [format, extension] of [['esm', 'js'], ['cjs', 'cjs']]) {
-    const result = await build({ ...base, entryPoints: [`packages/${pkg}/src/${source}`], outfile: `${dir}/index.${extension}`, format, external: ['react', 'react/jsx-runtime'], metafile: true, write: false });
-    for (const file of result.outputFiles) await writeFile(file.path, file.contents);
+    const result = await build({
+      ...base,
+      entryPoints: [`packages/${pkg}/src/${source}`],
+      outfile: `${dir}/index.${extension}`,
+      format,
+      external,
+      metafile: true,
+      write: false,
+    });
+    for (const file of result.outputFiles) {
+      let contents = file.contents;
+      if (pkg === 'react') {
+        const text = Buffer.from(contents).toString('utf8');
+        const normalized = format === 'cjs'
+          ? text.replace(/^(?:"use strict";)?(?:"use client";)?/, '"use client";"use strict";')
+          : text.replace(/^(?:"use client";)?/, '"use client";');
+        contents = Buffer.from(normalized, 'utf8');
+      }
+      await writeFile(file.path, contents);
+    }
     if (pkg === 'browser' && format === 'esm') {
       const bytes = gzipSync(result.outputFiles.find(f => f.path.endsWith('.js')).contents).length;
       console.log(`Browser SDK gzip: ${bytes} bytes (budget: 20480)`);
