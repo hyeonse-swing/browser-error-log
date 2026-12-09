@@ -2,7 +2,7 @@
 
 ## Package and lifecycle
 
-Use `@ihyeon/browser-error-log` for browser/WebView JavaScript. React is optional: only add `@ihyeon/browser-error-log-react` when render-error handling is requested. The adapter's peer range is React `>=18 <20`; inspect the installed metadata before choosing a version. The SDK also depends on `@ihyeon/browser-error-log-protocol`.
+Use `@ihyeon/browser-error-log` for browser/WebView JavaScript, or `@ihyeon/browser-error-log/lite` when a smaller production bundle (~6.3 KiB gzip vs ~14.0 KiB gzip) without breadcrumbs, automatic fetch/XHR/console/resource patching, or `localStorage` persistence is preferred. Both entrypoints expose `init`, `formatEventReference`, global `error`/`unhandledrejection` capture, `captureException`, `captureExceptionWithReference`, `flush`, `flushWithResult`, `getStats`, `getDeliveryStatus`, `destroy`, `Retry-After`, `pauseWhileOffline`, and `visibilitychange`/`pagehide` `sendBeacon` (`./lite` also supports `captureMessage` and custom `headers`, disabling `sendBeacon` when custom `headers` are set). React is optional: only add `@ihyeon/browser-error-log-react` when render-error handling is requested (`ErrorBoundary` accepts clients from either `.` or `./lite`). The adapter's peer range is React `>=18 <20`; inspect the installed metadata before choosing a version. The SDK also depends on `@ihyeon/browser-error-log-protocol`.
 
 Inspect the app bootstrap, routing, SSR/client boundary, HMR cleanup, and an existing collector before editing. Importing the SDK on the server is safe but creates an inert client, not server monitoring. Initialize on the client, once per intended lifetime, and do not retain a server-created client for browser use.
 
@@ -53,7 +53,7 @@ The in-memory queue defaults to 50 events and clamps at 100. Delivery batches de
 
 ## React
 
-The optional `ErrorBoundary` accepts `client`, children, and a React node or `(error, reset) => ReactNode` fallback. Use an existing browser client in the appropriate client component or bootstrap. Example wrapper after that client exists:
+The optional `ErrorBoundary` accepts `client` (from `@ihyeon/browser-error-log` or `@ihyeon/browser-error-log/lite`), optional `resetKey` (such as `location.pathname` in React Router v7 for automatic recovery on route change), children, and a React node or `(error, reset, reference, referenceText) => ReactNode` fallback. Use an existing browser client in the appropriate client component or bootstrap (Next.js App Router, Vite SSR, or SPA). Example wrapper after that client exists:
 
 ```tsx
 import { ErrorBoundary } from '@ihyeon/browser-error-log-react';

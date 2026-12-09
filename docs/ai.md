@@ -26,7 +26,7 @@ For a recent-ID delivery diagnostic, ask the agent to enable `deliveryStatusLimi
 
 - Browser/React integration and preset selection: the skill's `references/integration.md`.
 - Backend/protocol-only work: `references/collector.md`.
-- Runtime API truth: the installed package's `dist/index.d.ts` and package exports, not a newer website example.
+- Runtime API truth: the installed package's `dist/index.d.ts`, `dist/lite.d.ts` (for `@ihyeon/browser-error-log/lite`), and package exports, not a newer website example.
 - Measured costs (GitHub): [preset-performance-2026-11-17.ko.md](https://github.com/hyeonse-swing/browser-error-log/blob/main/docs/preset-performance-2026-11-17.ko.md) and [docs/benchmarks/2026-11-17-presets](https://github.com/hyeonse-swing/browser-error-log/tree/main/docs/benchmarks/2026-11-17-presets) (`raw.json`, `summary.json`) preserve all 144 measurements. They measured **0.2.13**, even when referenced from a later release.
 - Benchmark reproduction (GitHub): [scripts/benchmark-sdk-presets.mjs](https://github.com/hyeonse-swing/browser-error-log/blob/main/scripts/benchmark-sdk-presets.mjs) and [scripts/fixtures/sdk-preset-benchmark.js](https://github.com/hyeonse-swing/browser-error-log/blob/main/scripts/fixtures/sdk-preset-benchmark.js). They require Node and Playwright, and the report describes the source-checkout reproduction environment. They are not production SDK dependencies.
 - `ai/manifest.json` records package version and SHA-256 of the bundled files; `ai/llms.txt` is a short index. In the source repository the index is at the root.

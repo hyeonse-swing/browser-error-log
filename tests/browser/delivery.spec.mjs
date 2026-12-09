@@ -47,6 +47,7 @@ test.beforeAll(async () => {
   const publicDir = join(scratch, 'public');
   await mkdir(publicDir);
   await copyFile('packages/browser/dist/index.js', join(publicDir, 'sdk.js'));
+  await copyFile('packages/browser/dist/lite.js', join(publicDir, 'sdk-lite.js'));
   await copyFile('dist/viewer/index.html', join(publicDir, 'viewer.html'));
   await cp('dist/viewer/assets', join(publicDir, 'assets'), { recursive: true });
   await writeFile(join(publicDir, 'index.html'), '<!doctype html><title>SDK browser delivery test</title>');
@@ -1795,4 +1796,51 @@ test('keeps an active XHR request when reopening throws', async ({ page }) => {
   expect(result).toEqual({ openThrew: true, status: 404 });
   await expect.poll(async () => (await events(environment)).length).toBe(1);
   expect((await events(environment))[0].network).toMatchObject({ url: `${origin}/kept`, status: 404 });
+});
+
+test('lite entrypoint delivers manual, global, offline-queued, and pagehide beacon events', async ({ page, context }) => {
+  const environment = `lite-${randomUUID()}`;
+  await page.goto(`${origin}/?token=synthetic-lite-secret`);
+  const ids = await page.evaluate(async env => {
+    const { init, formatEventReference } = await import('/sdk-lite.js');
+    const client = init({
+      project: 'browser-test',
+      environment: env,
+      endpoint: '/api/events',
+      flushIntervalMs: 60_000,
+      pauseWhileOffline: true,
+      deliveryStatusLimit: 10,
+    });
+    window.liteClient = client;
+    const ref = client.captureExceptionWithReference(new Error('lite browser error'), { context: { mode: 'lite' } });
+    const msgId = client.captureMessage('lite browser message');
+    const result = await client.flushWithResult();
+    return {
+      ref,
+      formatted: formatEventReference(ref),
+      msgId,
+      result,
+      status: client.getDeliveryStatus(ref.eventId),
+    };
+  }, environment);
+  expect(ids.result).toEqual({ accepted: 2, dropped: 0, pending: 0, beaconQueued: 0 });
+  expect(ids.formatted).toBe(JSON.stringify(ids.ref));
+  expect(ids.status).toEqual({ state: 'transport-accepted' });
+
+  await context.setOffline(true);
+  const offlineId = await page.evaluate(async () => {
+    const id = window.liteClient.captureException(new Error('lite offline error'));
+    const pending = await window.liteClient.flushWithResult();
+    return { id, pending };
+  });
+  expect(offlineId.pending).toEqual({ accepted: 0, dropped: 0, pending: 1, beaconQueued: 0 });
+  await context.setOffline(false);
+  await expect.poll(async () => (await events(environment)).map(e => e.eventId)).toContain(offlineId.id);
+
+  const beaconId = await page.evaluate(() => window.liteClient.captureMessage('lite pagehide beacon'));
+  await page.goto('about:blank');
+  await expect.poll(async () => (await events(environment)).map(e => e.eventId)).toContain(beaconId);
+  const stored = await events(environment);
+  expect(stored.map(e => e.eventId)).toEqual(expect.arrayContaining([ids.ref.eventId, ids.msgId, offlineId.id, beaconId]));
+  expect(stored.every(e => !e.page.includes('synthetic-lite-secret'))).toBe(true);
 });

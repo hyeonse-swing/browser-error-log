@@ -51,7 +51,7 @@ function makeBatch(events: ErrorEventRecord[]): EventBatch {
 ## 호환성
 
 - **모듈 형식**: ESM(`import`)·CommonJS(`require`)·TypeScript 선언(`.d.ts`)을 제공하며 ES2020 대상으로 빌드합니다. `"sideEffects": false`를 선언하며 런타임 의존성이 없습니다(`@ihyeon/browser-error-log`·React를 설치하지 않음).
-- **최소 환경**: `TextEncoder`를 제공하는 ES2020 JavaScript 런타임. Node.js 24(CI 및 독립 소비 환경)와 브라우저(`@ihyeon/browser-error-log` 경유 Chromium·Firefox·WebKit·iOS 18.6 시뮬레이터 Mobile Safari)에서 검증했습니다.
+- **최소 환경**: `TextEncoder`를 제공하는 ES2020 JavaScript 런타임. Node.js 24(CI 및 독립 소비 환경)와 브라우저·WebView(`@ihyeon/browser-error-log` 경유 Chromium·Firefox·WebKit·iOS 18.6 시뮬레이터 Mobile Safari·Android 16 에뮬레이터 System WebView)에서 검증했습니다.
 - **React·Next.js App Router·SSR**: DOM·React 의존성이 없는 순수 계약과 검증 함수이므로 Node.js 수집기, SSR, Next.js Server/Client Component, React 18·19, 브라우저 모두에서 안전하게 사용할 수 있습니다.
 - **검증하지 않은 환경**: Node.js 24 미만 버전, Deno·Bun·엣지 워커 런타임, `TextEncoder`가 없는 구형 ES5 브라우저.
 

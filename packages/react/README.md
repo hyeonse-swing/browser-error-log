@@ -77,9 +77,13 @@ Open `http://127.0.0.1:4319/` to inspect collected events. For an externally acc
 
 ## Compatibility
 
-- **Module formats**: Dual ESM (`import`) and CommonJS (`require`) with TypeScript declarations (`.d.ts`), ES2020 output, `"sideEffects": false`, and a top-level `"use client";` directive in both ESM and CJS bundles.
+- **Module formats**: Dual ESM (`import`) and CommonJS (`require`) with TypeScript declarations (`.d.ts`), ES2020 output, `"sideEffects": false`, and a top-level `"use client";` directive in both ESM and CJS bundles. Accepts clients created by either `@ihyeon/browser-error-log` or `@ihyeon/browser-error-log/lite`.
 - **React**: Peer dependency `react: >=18 <20`. Verified with React 18 (fixture tests) and React 19 (unit tests and fresh consumer checks).
-- **Next.js App Router & SSR**: Verified on Next.js 16.5.1 (Turbopack and webpack builds) with a Server Component importing `ErrorBoundary` and Playwright Chromium capturing a client render error into the fallback and local collector. Importing during SSR is safe; `ErrorBoundary` handles client-side React render errors (`componentDidCatch`), not server-side errors.
+- **Next.js App Router, Vite SSR & React Router v7**:
+  - **Next.js 16.5.1 App Router**: Verified with Server Components importing `ErrorBoundary` and Client Components passing either the full or `./lite` SDK client, capturing render errors into the fallback and local collector in Playwright Chromium.
+  - **Vite 8 SSR**: Verified with `renderToString` + `hydrateRoot` and `@ihyeon/browser-error-log/lite` in Playwright Chromium (0 hydration errors, fallback + collector `eventId` delivery + recovery).
+  - **React Router v7**: Verified multi-route navigation with `<ErrorBoundary resetKey={location.pathname}>` — `/broken` renders fallback and captures once, and navigating to `/ok` recovers automatically without a manual reset click.
+  - Importing during SSR is safe; `ErrorBoundary` handles client-side React render errors (`componentDidCatch`), not server-side errors.
 - **Browsers & minimum environments**: Requires an ES2020 browser environment supported by `@ihyeon/browser-error-log` and React 18/19. Verified in Chromium (Playwright) and jsdom.
 - **Not verified**: React 17 or earlier, React 20+, React Native, Preact/compat, Next.js Pages Router, Remix/Astro/Expo, and physical mobile devices.
 

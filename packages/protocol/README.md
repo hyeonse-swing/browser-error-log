@@ -51,7 +51,7 @@ The [integration contract](https://github.com/hyeonse-swing/browser-error-log/bl
 ## Compatibility
 
 - **Module formats**: Dual ESM (`import`) and CommonJS (`require`) with TypeScript declarations (`.d.ts`), ES2020 output, `"sideEffects": false`, and zero runtime dependencies (does not pull `@ihyeon/browser-error-log` or React).
-- **Minimum environments**: Any ES2020 JavaScript runtime providing `TextEncoder`. Verified on Node.js 24 (CI and isolated consumer checks) and in browsers via `@ihyeon/browser-error-log` (Chromium, Firefox, WebKit, and iOS 18.6 Simulator Mobile Safari).
+- **Minimum environments**: Any ES2020 JavaScript runtime providing `TextEncoder`. Verified on Node.js 24 (CI and isolated consumer checks) and in browsers/WebViews via `@ihyeon/browser-error-log` (Chromium, Firefox, WebKit, iOS 18.6 Simulator Mobile Safari, and Android 16 Emulator System WebView).
 - **React, Next.js App Router, and SSR**: Pure contracts and validators with no DOM or React dependencies; safe in Node.js collectors, SSR, Next.js Server/Client Components, React 18/19, and browsers.
 - **Not verified**: Node.js versions older than 24, Deno/Bun/edge worker runtimes, and legacy ES5 browsers without `TextEncoder`.
 

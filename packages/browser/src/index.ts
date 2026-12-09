@@ -1,17 +1,24 @@
 import { BREADCRUMB_LIMITS, getEventReference, isEventType, type EventReference, type Breadcrumb, type ErrorEventRecord, type EventBatch, type EventType, type Runtime } from '@ihyeon/browser-error-log-protocol';
 import { createSavedQueue, type PersistentQueueOptions } from './saved-queue.js';
+import {
+  DESTROYED, HttpDeliveryError, MAX_BATCH_BYTES, MAX_BATCH_EVENTS, MAX_BEACON_BYTES,
+  MAX_BEACON_EVENTS, MAX_TIMER_DELAY_MS, RETRY_DELAYS_MS, RUNTIMES, SENSITIVE_KEY,
+  ContextResolutionError, UrlSanitizationError, absoluteUrl, boundedNumber, byteLength,
+  captureFlag, cleanContext as cleanContextShared, cleanText as cleanTextShared,
+  cleanUrl as cleanUrlShared, errorFields, isAbort, newId, now, read,
+  retryAfterMilliseconds, safeString, trim,
+  type ActiveBatchState, type BrowserErrorLogClient, type BrowserErrorLogDeliveryStatus,
+  type BrowserErrorLogDropReason, type BrowserErrorLogFlushResult, type CaptureExtra,
+  type TransportContext,
+} from './shared.js';
 
 export type { Breadcrumb, ErrorEventRecord, EventBatch, EventReference } from '@ihyeon/browser-error-log-protocol';
 export { formatEventReference } from '@ihyeon/browser-error-log-protocol';
 export type { PersistentQueueOptions } from './saved-queue.js';
-
-export interface CaptureExtra {
-  type?: EventType;
-  context?: Record<string, unknown>;
-  componentStack?: string;
-}
-
-export interface TransportContext { signal: AbortSignal }
+export type {
+  BrowserErrorLogClient, BrowserErrorLogDeliveryStatus, BrowserErrorLogDropReason,
+  BrowserErrorLogFlushResult, CaptureExtra, TransportContext,
+} from './shared.js';
 
 export type BrowserErrorLogPreset = 'minimal' | 'standard' | 'detailed';
 
@@ -75,13 +82,6 @@ export interface BrowserErrorLogOptions {
   deliveryStatusLimit?: number;
 }
 
-export interface BrowserErrorLogClient {
-  captureException(error: unknown, extra?: CaptureExtra): void;
-  flush(): Promise<void>;
-  destroy(): void;
-  getStats(): { queued: number; sent: number; dropped: number };
-}
-
 export interface BreadcrumbInput {
   message: string;
   category?: string;
@@ -92,9 +92,6 @@ export interface BrowserErrorLogBreadcrumbClient extends BrowserErrorLogClient {
   addBreadcrumb(input: BreadcrumbInput): void;
   clearBreadcrumbs(): void;
 }
-
-export type BrowserErrorLogDropReason = 'rateLimit' | 'queueOverflow' | 'payloadTooLarge'
-  | 'processingError' | 'deliveryError' | 'destroyed';
 
 export interface BrowserErrorLogDiagnostics {
   queued: number;
@@ -115,10 +112,6 @@ export interface BrowserErrorLogCaptureClient extends BrowserErrorLogDiagnostics
   captureException(error: unknown, extra?: CaptureExtra): string | undefined;
 }
 
-export type BrowserErrorLogDeliveryStatus =
-  | { state: 'unknown' | 'queued' | 'in-flight' | 'transport-accepted' | 'beacon-queued' }
-  | { state: 'dropped'; reason: BrowserErrorLogDropReason };
-
 export interface BrowserErrorLogDeliveryClient extends BrowserErrorLogCaptureClient {
   /** Reports only this client's recent SDK delivery state, never collector persistence. */
   getDeliveryStatus(eventId: string): BrowserErrorLogDeliveryStatus;
@@ -129,69 +122,13 @@ export interface BrowserErrorLogReferenceClient extends BrowserErrorLogDeliveryC
   captureExceptionWithReference(error: unknown, extra?: CaptureExtra): EventReference | undefined;
 }
 
-export interface BrowserErrorLogFlushResult {
-  /** Accepted by a normal transport during this flush, without asserting collector persistence. */
-  accepted: number;
-  /** Admitted events dropped during this flush, including destruction. */
-  dropped: number;
-  /** Admitted events still queued when this flush settles, such as while offline. */
-  pending: number;
-  /** Accepted into the browser's beacon queue during this flush. */
-  beaconQueued: number;
-}
-
 export interface BrowserErrorLogFlushClient extends BrowserErrorLogReferenceClient {
   /** Counts each admitted event once within the shared flush operation. */
   flushWithResult(): Promise<BrowserErrorLogFlushResult>;
 }
 
-const MAX_BATCH_EVENTS = 20;
-const MAX_BATCH_BYTES = 48_000;
-const MAX_BEACON_EVENTS = 10;
-const MAX_BEACON_BYTES = 24_000;
-const RETRY_DELAYS_MS = [250, 500];
-const MAX_TIMER_DELAY_MS = 2_147_483_647;
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const IMF_DATE = /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), (\d{2}) ([A-Z][a-z]{2}) (\d{4}) (\d{2}):(\d{2}):(\d{2}) GMT$/;
-const RFC850_DATE = /^(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), (\d{2})-([A-Z][a-z]{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2}) GMT$/;
-const ASCTIME_DATE = /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun) ([A-Z][a-z]{2}) ([ \d]\d) (\d{2}):(\d{2}):(\d{2}) (\d{4})$/;
-const SENSITIVE_KEY = /(?:password|passwd|token|secret|authorization|cookie|session|api.?key|credential|bearer|private.?key)/i;
 const V8_NATIVE_FRAME = /^\s+at\s+.+ \((?:native|<anonymous>)\)\s*$/u;
 const V8_HTTP_FRAME = /^\s*at\s+(?:[^()\n]*\()?((?:https?):\/\/[^\s()]+):([1-9]\d*):([1-9]\d*)(\))?\s*$/u;
-const RUNTIMES = new Set<Runtime>(['browser', 'webview-ios', 'webview-android', 'unknown']);
-let fallbackId = 0;
-
-function read(object: unknown, key: PropertyKey): unknown {
-  try { return object == null ? undefined : Reflect.get(Object(object), key); }
-  catch { return undefined; }
-}
-
-function safeString(value: unknown): string {
-  try { return String(value); }
-  catch { return '[unavailable]'; }
-}
-
-function trim(value: unknown, length: number): string {
-  return safeString(value).slice(0, length);
-}
-
-function now(): number {
-  try { return performance.now(); }
-  catch { return Date.now(); }
-}
-
-function newId(): string {
-  try {
-    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
-  } catch { /* fall through */ }
-  return `${Date.now().toString(36)}-${(++fallbackId).toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-}
-
-function isAbort(error: unknown, signal?: AbortSignal | null): boolean {
-  try { if (signal?.aborted) return true; }
-  catch { /* ignore hostile signal */ }
-  return read(error, 'name') === 'AbortError' || read(error, 'code') === 20;
-}
 
 function isReact18RenderReplay(stack: unknown): boolean {
   if (typeof stack !== 'string') return false;
@@ -203,32 +140,6 @@ function isReact18RenderReplay(stack: unknown): boolean {
   return /^(?:at (?:Object\.)?)?invokeGuardedCallbackDev[ @]/.test(frames[caller] ?? '') &&
     /^(?:at )?invokeGuardedCallback[ @]/.test(frames[caller + 1] ?? '') &&
     /^(?:at )?beginWork\$\d+[ @]/.test(frames[caller + 2] ?? '');
-}
-
-function errorFields(error: unknown, includeStack = true): { message: string; name?: string; stack?: string } {
-  if (error === null || error === undefined) return { message: 'Unknown error' };
-  const message = read(error, 'message');
-  const name = read(error, 'name');
-  const stack = includeStack ? read(error, 'stack') : undefined;
-  return {
-    message: message == null ? safeString(error) : safeString(message),
-    ...(name == null ? {} : { name: safeString(name) }),
-    ...(stack == null ? {} : { stack: safeString(stack) }),
-  };
-}
-
-function byteLength(value: string): number {
-  return new TextEncoder().encode(value).length;
-}
-
-function boundedNumber(value: unknown, minimum: number, maximum: number, fallback: number): number {
-  return typeof value === 'number' && Number.isFinite(value)
-    ? Math.min(maximum, Math.max(minimum, Math.floor(value)))
-    : fallback;
-}
-
-function captureFlag(value: unknown, fallback: boolean): boolean {
-  return typeof value === 'boolean' ? value : fallback;
 }
 
 function isPageStart(filename: unknown, line: unknown, column: unknown): boolean {
@@ -249,50 +160,6 @@ function eventFingerprint(event: ErrorEventRecord): string {
     event.network === undefined ? null : [event.network.method, event.network.url, event.network.status ?? null],
   ]);
 }
-
-function parseHttpDate(value: string): number | undefined {
-  const imf = IMF_DATE.exec(value);
-  const rfc850 = RFC850_DATE.exec(value);
-  const asctime = ASCTIME_DATE.exec(value);
-  if (!imf && !rfc850 && !asctime) return undefined;
-  const parts = asctime
-    ? [asctime[0], asctime[1], asctime[3], asctime[2], asctime[7], asctime[4], asctime[5], asctime[6]]
-    : (imf ?? rfc850)!;
-  const [, weekday, dayText, monthText, yearText, hourText, minuteText, secondText] = parts;
-  const month = MONTHS.indexOf(monthText!);
-  const parsed = Date.parse(asctime ? `${value} GMT` : value);
-  if (month < 0 || !Number.isFinite(parsed)) return undefined;
-  const date = new Date(parsed);
-  if (date.toUTCString().slice(0, 3) !== weekday!.slice(0, 3) ||
-      date.getUTCDate() !== Number(dayText) || date.getUTCMonth() !== month ||
-      date.getUTCFullYear() % (rfc850 ? 100 : 10_000) !== Number(yearText) ||
-      date.getUTCHours() !== Number(hourText) || date.getUTCMinutes() !== Number(minuteText) ||
-      date.getUTCSeconds() !== Number(secondText)) return undefined;
-  return parsed;
-}
-
-function retryAfterMilliseconds(value: string | null): number | undefined {
-  if (value === null) return undefined;
-  const text = value.trim();
-  let milliseconds: number;
-  if (/^\d+$/.test(text)) {
-    milliseconds = Number(text) * 1_000;
-  } else {
-    const date = parseHttpDate(text);
-    if (date === undefined) return undefined;
-    milliseconds = Math.max(0, date - Date.now());
-  }
-  return Number.isSafeInteger(milliseconds) && Number.isSafeInteger(Date.now() + milliseconds)
-    ? milliseconds : undefined;
-}
-
-class HttpDeliveryError extends Error {
-  constructor(readonly status: number, readonly retryAfterMs?: number) { super(`Collector responded ${status}`); }
-}
-
-class UrlSanitizationError extends Error {}
-
-class ContextResolutionError extends Error {}
 
 class Client implements BrowserErrorLogFlushClient {
   private readonly active: boolean;
@@ -337,7 +204,7 @@ class Client implements BrowserErrorLogFlushClient {
   private sequence = 0;
   private inFlight = 0;
   private retryNotBefore = 0;
-  private activeBatch?: { batch: EventBatch; eventIds: string[]; beaconedIds: Set<string>; acceptedIds: Set<string>; failedIds: Set<string> };
+  private activeBatch?: ActiveBatchState;
   private sent = 0;
   private dropped = 0;
   private filtered = 0;
@@ -783,8 +650,7 @@ class Client implements BrowserErrorLogFlushClient {
   }
 
   private absoluteUrl(url: string): string {
-    try { return new URL(url, window.location.href).href; }
-    catch { return url; }
+    return absoluteUrl(url);
   }
 
   isCollectorUrl(url: string): boolean {
@@ -797,21 +663,7 @@ class Client implements BrowserErrorLogFlushClient {
   }
 
   private cleanUrl(input: unknown): string {
-    let value = safeString(input);
-    if (this.options.sanitizeUrl) {
-      try { value = this.options.sanitizeUrl(value); }
-      catch { throw new UrlSanitizationError('URL sanitizer failed'); }
-      if (typeof value !== 'string' || !value) throw new UrlSanitizationError('URL sanitizer returned no URL');
-    }
-    try {
-      const url = new URL(value, window.location.href);
-      if (url.protocol !== 'http:' && url.protocol !== 'https:') return '[unsupported URL]';
-      url.username = '';
-      url.password = '';
-      url.search = '';
-      url.hash = '';
-      return this.cleanText(url.href, 1024, false);
-    } catch { return this.cleanText(value, 1024, false).split(/[?#]/, 1)[0]; }
+    return cleanUrlShared(input, this.options.sanitizeUrl);
   }
 
   private cleanBreadcrumbUrl(input: string): { url?: string; safeForError: boolean } {
@@ -833,23 +685,7 @@ class Client implements BrowserErrorLogFlushClient {
   }
 
   private cleanText(input: unknown, length: number, replaceUrls = true): string {
-    let value = safeString(input);
-    if (replaceUrls) {
-      value = value.replace(/https?:\/\/[^\s<>"'()[\]]+/gi, match => this.cleanUrl(match));
-      value = value.replace(/(^|[\s"'(\[=])((?:\/(?!\/)|\.{1,2}\/)[^\s<>"'()[\]?#]*[?#][^\s<>"'()[\]]+|[a-z][\w.-]*(?:\/[^\s<>"'()[\]?#]*)?(?:\?[a-z0-9_.-]+=[^\s<>"'()[\]]+|#[^\s<>"'()[\]]+)|\?[a-z0-9_.-]+=[^\s<>"'()[\]]+)/gi,
-        (_match, prefix: string, url: string) => {
-          const punctuation = /[.,;!]+$/.exec(url)?.[0] ?? '';
-          const core = url.slice(0, url.length - punctuation.length);
-          const cleaned = this.options.sanitizeUrl
-            ? this.cleanUrl(core)
-            : core.startsWith('?') ? '[redacted query]' : this.cleanText(core.split(/[?#]/, 1)[0], 1024, false);
-          return `${prefix}${cleaned}${punctuation}`;
-        });
-    }
-    return value
-      .replace(/\bBearer\s+[A-Za-z0-9._~+\/-]+/gi, 'Bearer [REDACTED]')
-      .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[REDACTED_EMAIL]')
-      .slice(0, length);
+    return cleanTextShared(input, length, this.options.sanitizeUrl, replaceUrls);
   }
 
   private observedStackUrls(): Map<string, boolean> {
@@ -998,21 +834,7 @@ class Client implements BrowserErrorLogFlushClient {
   }
 
   private cleanContext(input: unknown): ErrorEventRecord['context'] {
-    if (!input || typeof input !== 'object') return undefined;
-    const output: NonNullable<ErrorEventRecord['context']> = {};
-    let keys: string[];
-    try { keys = Object.keys(input); }
-    catch { return undefined; }
-    for (const key of keys) {
-      if (Object.keys(output).length >= 12) break;
-      if (SENSITIVE_KEY.test(key)) continue;
-      const value = read(input, key);
-      const safeKey = this.cleanText(key, 80);
-      if (typeof value === 'string') output[safeKey] = this.cleanText(value, 500);
-      else if (typeof value === 'number' && Number.isFinite(value)) output[safeKey] = value;
-      else if (typeof value === 'boolean' || value === null) output[safeKey] = value;
-    }
-    return Object.keys(output).length ? output : undefined;
+    return cleanContextShared(input, this.options.sanitizeUrl);
   }
 
   private cleanBreadcrumb(input: unknown, timestamp?: string): Breadcrumb | undefined {
@@ -1471,8 +1293,6 @@ class Client implements BrowserErrorLogFlushClient {
     } catch { /* best effort only */ }
   }
 }
-
-const DESTROYED = Symbol('destroyed');
 
 interface Instrumentation {
   clients: Set<Client>;

@@ -59,6 +59,7 @@ npm(['install', ...tarballs.slice(0, 2)], browserConsumer);
 execFileSync(process.execPath, ['--input-type=module', '-e', `
   import { createRequire } from 'node:module';
   import { init, formatEventReference } from '@ihyeon/browser-error-log';
+  import { init as initLite, formatEventReference as formatLiteRef } from '@ihyeon/browser-error-log/lite';
   const require = createRequire(import.meta.url);
   try { require.resolve('react'); throw new Error('Browser package unexpectedly requires React'); }
   catch (error) { if (error.code !== 'MODULE_NOT_FOUND') throw error; }
@@ -69,6 +70,20 @@ execFileSync(process.execPath, ['--input-type=module', '-e', `
   const diagnostics = client.getDiagnostics();
   if (diagnostics.dropped !== 0 || diagnostics.inFlight !== 0 || diagnostics.filtered !== 0 || diagnostics.deduplicated !== 0
     || Object.values(diagnostics.droppedByReason).some(count => count !== 0)) throw Error('SSR diagnostics invalid');
+  const lite = initLite({ project: 'ssr-lite', deliveryStatusLimit: 2, headers: { 'X-App': 'test' } });
+  if (lite.captureExceptionWithReference('SSR') !== undefined || lite.captureMessage('SSR') !== undefined) throw Error('Lite SSR returned an ID');
+  if (formatLiteRef({ project: 'ssr-lite', eventId: 'id' }) !== '{"project":"ssr-lite","eventId":"id"}') throw Error('Lite reference formatter missing');
+  if (lite.getDeliveryStatus('unknown').state !== 'unknown') throw Error('Lite SSR delivery status invalid');
+  const liteFlush = await lite.flushWithResult();
+  if (liteFlush.accepted !== 0 || liteFlush.dropped !== 0 || liteFlush.pending !== 0 || liteFlush.beaconQueued !== 0) throw Error('Lite SSR flush invalid');
+  lite.destroy();
+`], { cwd: browserConsumer, stdio: 'inherit' });
+execFileSync(process.execPath, ['-e', `
+  const { init: initLite, formatEventReference } = require('@ihyeon/browser-error-log/lite');
+  if (formatEventReference({ project: 'cjs', eventId: '1' }) !== '{"project":"cjs","eventId":"1"}') throw Error('Lite CJS formatter invalid');
+  const lite = initLite({ project: 'cjs-lite' });
+  if (lite.captureMessage('ssr') !== undefined || lite.getStats().queued !== 0) throw Error('Lite CJS SSR invalid');
+  lite.destroy();
 `], { cwd: browserConsumer, stdio: 'inherit' });
 
 // Repack installed peer/type dependencies, so the check needs neither registry
@@ -87,9 +102,16 @@ for (const entry of ['dist/index.js', 'dist/index.cjs']) {
   if (!content.startsWith('"use client";')) throw new Error(`React adapter ${entry} must start with "use client";`);
 }
 writeFileSync(join(consumer, 'consumer.tsx'), `import { init, formatEventReference, type TransportContext, type BrowserErrorLogClient, type BrowserErrorLogBreadcrumbClient, type BrowserErrorLogDiagnosticsClient, type BrowserErrorLogDeliveryClient, type BrowserErrorLogDeliveryStatus, type BrowserErrorLogDiagnostics, type BrowserErrorLogDropReason } from '@ihyeon/browser-error-log';
+import { init as initLite, formatEventReference as formatLiteReference, type BrowserErrorLogLiteClient, type BrowserErrorLogLiteOptions } from '@ihyeon/browser-error-log/lite';
 import { ErrorBoundary } from '@ihyeon/browser-error-log-react';
 import { EVENT_LABELS, type EventBatch } from '@ihyeon/browser-error-log-protocol';
 const client: BrowserErrorLogDeliveryClient = init({project:'consumer',enabled:false,deliveryStatusLimit:5,context:{buildChannel:'stable'},getContext:()=>({appSection:'checkout'}),captureGlobalErrors:false,captureUnhandledRejections:false,captureNavigation:true,captureNetworkBreadcrumbs:true,captureErrorCause:true,captureResourceErrors:true,beforeBreadcrumb:breadcrumb=>breadcrumb.category==='http'?null:breadcrumb,ignoreMessages:['Expected diagnostic'] as const,dedupeIntervalMs:5000,pauseWhileOffline:true,maxBatchSize:5,sampleRate:0.1,maxEventsPerMinute:60,transport:async(batch:EventBatch,context:TransportContext)=>{void batch;void context.signal;}});
+const liteOptions: BrowserErrorLogLiteOptions = {project:'consumer-lite',enabled:false,headers:{'X-Trace':'1'},sampleRate:0.5,maxBatchSize:10,maxQueueSize:20,deliveryStatusLimit:5,pauseWhileOffline:true,transport:async(batch:EventBatch,context:TransportContext)=>{void batch;void context.signal;}};
+const liteClient: BrowserErrorLogLiteClient = initLite(liteOptions);
+const liteMsgId: string | undefined = liteClient.captureMessage('lite check'); void liteMsgId;
+const liteRefText: string | undefined = formatLiteReference({project:'consumer-lite',eventId:'id'}); void liteRefText;
+const liteNode = <ErrorBoundary client={liteClient} onCapture={ref => liteClient.getDeliveryStatus(ref.eventId)} fallback={(_error, reset, ref, text) => <button onClick={reset}>{text ?? ref?.eventId}</button>}><p>Lite</p></ErrorBoundary>; void liteNode;
+liteClient.destroy();
 const delivery: BrowserErrorLogDeliveryStatus = client.getDeliveryStatus('unknown'); void delivery.state;
 const extended: BrowserErrorLogBreadcrumbClient = client;
 extended.addBreadcrumb({message:'Checkout',data:{attempt:1}}); extended.clearBreadcrumbs();
@@ -105,8 +127,19 @@ const referenceText: string | undefined = formatEventReference({project:'consume
 const node = <ErrorBoundary client={client} onCapture={ref => client.getDeliveryStatus(ref.eventId)} fallback={(_error, reset, ref, text) => <button onClick={reset}>{text ?? ref?.eventId}</button>}><p>Ready</p></ErrorBoundary>;
 void node; client.destroy();`);
 execFileSync(process.execPath, [join(root, 'node_modules/typescript/bin/tsc'), '--noEmit', '--strict', '--target', 'ES2022', '--module', 'NodeNext', '--moduleResolution', 'NodeNext', '--jsx', 'react-jsx', 'consumer.tsx'], { cwd: consumer, stdio: 'inherit' });
-execFileSync(process.execPath, ['--input-type=module', '-e', `import {init} from '@ihyeon/browser-error-log'; import {ErrorBoundary} from '@ihyeon/browser-error-log-react'; if(typeof ErrorBoundary!=='function') throw new Error('adapter missing'); const c=init({project:'ssr'}); await c.flush(); c.destroy();`], { cwd: consumer, stdio: 'inherit' });
-execFileSync(process.execPath, ['-e', `const {init}=require('@ihyeon/browser-error-log');const {SCHEMA_VERSION}=require('@ihyeon/browser-error-log-protocol');const {ErrorBoundary}=require('@ihyeon/browser-error-log-react');if(SCHEMA_VERSION!==1||typeof ErrorBoundary!=='function')throw Error('exports invalid');const c=init({project:'ssr'});if(c.getDiagnostics().droppedByReason.rateLimit!==0)throw Error('CJS diagnostics missing');c.destroy();`], { cwd: consumer, stdio: 'inherit' });
+execFileSync(process.execPath, ['--input-type=module', '-e', `import {init} from '@ihyeon/browser-error-log'; import {init as initLite} from '@ihyeon/browser-error-log/lite'; import {ErrorBoundary} from '@ihyeon/browser-error-log-react'; if(typeof ErrorBoundary!=='function') throw new Error('adapter missing'); const c=init({project:'ssr'}); await c.flush(); c.destroy(); const l=initLite({project:'ssr-lite'}); await l.flush(); l.destroy();`], { cwd: consumer, stdio: 'inherit' });
+execFileSync(process.execPath, ['-e', `const {init}=require('@ihyeon/browser-error-log');const {init:initLite}=require('@ihyeon/browser-error-log/lite');const {SCHEMA_VERSION}=require('@ihyeon/browser-error-log-protocol');const {ErrorBoundary}=require('@ihyeon/browser-error-log-react');if(SCHEMA_VERSION!==1||typeof ErrorBoundary!=='function')throw Error('exports invalid');const c=init({project:'ssr'});if(c.getDiagnostics().droppedByReason.rateLimit!==0)throw Error('CJS diagnostics missing');c.destroy();const l=initLite({project:'ssr-lite'});if(l.getDeliveryStatus('x').state!=='unknown')throw Error('Lite CJS delivery status missing');l.destroy();`], { cwd: consumer, stdio: 'inherit' });
+execFileSync(process.execPath, ['--input-type=module', '-e', `
+  import { build } from ${JSON.stringify(join(root, 'node_modules/esbuild/lib/main.js'))};
+  const result = await build({
+    stdin: { contents: "import { init } from '@ihyeon/browser-error-log/lite'; import { ErrorBoundary } from '@ihyeon/browser-error-log-react'; export { init, ErrorBoundary };", resolveDir: ${JSON.stringify(consumer)} },
+    bundle: true, minify: true, format: 'esm', external: ['react', 'react/jsx-runtime'], write: false,
+  });
+  const text = Buffer.from(result.outputFiles[0].contents).toString('utf8');
+  if (text.includes('XMLHttpRequest') || text.includes('localStorage') || text.includes('invokeGuardedCallbackDev')) {
+    throw new Error('Tree-shaking regression: lite + ErrorBoundary pulled full SDK features');
+  }
+`], { cwd: consumer, stdio: 'inherit' });
 console.log('Offline tarball install, standalone protocol, browser without React, public TypeScript declarations, ESM/CJS and SSR smoke: PASS');
 console.log(`SDK tarballs: ${out}`);
 console.log(`Isolated consumer: ${consumer}`);

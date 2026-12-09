@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
 import { init } from '@ihyeon/browser-error-log';
+import { init as initLite } from '@ihyeon/browser-error-log/lite';
 import type { EventBatch } from '@ihyeon/browser-error-log-protocol';
 import { ErrorBoundary } from './index';
 
@@ -182,6 +183,52 @@ it('retries a failed boundary on a new reset key and captures a new fault once',
     await show('C');
     expect(onCapture).toHaveBeenCalledTimes(3);
     expect(new Set(onCapture.mock.calls.map(([reference]) => reference.eventId)).size).toBe(3);
+  } finally {
+    await act(async () => { root.unmount(); });
+    client.destroy();
+  }
+});
+
+it('works with a @ihyeon/browser-error-log/lite client including reference and resetKey', async () => {
+  const batches: EventBatch[] = [];
+  const client = initLite({ project: 'lite-react', transport: batch => { batches.push(batch); } });
+  const onCapture = vi.fn();
+  const node = document.createElement('div');
+  const root = createRoot(node);
+  let fail = true;
+  function Child() {
+    if (fail) throw new Error('lite render boom');
+    return <span>lite recovered</span>;
+  }
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    await act(async () => {
+      root.render(
+        <ErrorBoundary client={client} onCapture={onCapture} resetKey="/broken" useDefaultFallback>
+          <Child />
+        </ErrorBoundary>,
+      );
+    });
+    expect(onCapture).toHaveBeenCalledTimes(1);
+    const ref = onCapture.mock.calls[0][0];
+    expect(ref).toEqual({ project: 'lite-react', eventId: expect.any(String) });
+    expect(node.querySelector('input')?.value).toBe(JSON.stringify(ref));
+
+    fail = false;
+    await act(async () => {
+      root.render(
+        <ErrorBoundary client={client} onCapture={onCapture} resetKey="/ok" useDefaultFallback>
+          <Child />
+        </ErrorBoundary>,
+      );
+    });
+    expect(node.textContent).toBe('lite recovered');
+
+    await client.flush();
+    expect(batches).toHaveLength(1);
+    expect(batches[0].events[0].type).toBe('react');
+    expect(batches[0].events[0].eventId).toBe(ref.eventId);
+    expect(batches[0].events[0].componentStack).toContain('Child');
   } finally {
     await act(async () => { root.unmount(); });
     client.destroy();
