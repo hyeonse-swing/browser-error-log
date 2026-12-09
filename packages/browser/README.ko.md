@@ -421,13 +421,39 @@ const errorLog = init({
 
 수명 주기 이벤트와 beacon 수락은 최선형 전송이며 수집기 저장 완료를 뜻하지 않습니다. [브라우저 API 문서](https://developer.mozilla.org/en-US/docs/Web/API/Navigator/sendBeacon#legacy_events)에서 설명하듯 모바일 브라우저 프로세스 종료 시 이벤트 자체가 발생하지 않을 수 있습니다. 이 보완 경로가 탭 종료나 프로세스 종료 시 전달을 보장하지는 않습니다.
 
+## 경량 진입점 (`@ihyeon/browser-error-log/lite`)
+
+자동 breadcrumb, `fetch`/`XHR`·`console.error` 계측, DOM 리소스 오류 수집, `localStorage` 영속 큐보다 번들 크기가 더 중요할 때는 하위 경로 진입점을 사용하세요.
+
+```ts
+import { init, formatEventReference } from '@ihyeon/browser-error-log/lite';
+
+export const errorLog = init({
+  project: 'my-web',
+  endpoint: '/api/events',
+  environment: 'production',
+  release: 'my-release',
+  headers: { 'X-App-Client': 'web-lite' }, // 선택 사항; 지정 시 sendBeacon 비활성화
+  sampleRate: 1,
+  pauseWhileOffline: true,
+  deliveryStatusLimit: 20,
+});
+
+const ref = errorLog.captureExceptionWithReference(new Error('Checkout failed'));
+const msgId = errorLog.captureMessage('Fallback payment method used');
+```
+
+- **포함 기능**: `init`, 전역 `error`·`unhandledrejection` 수집, `captureException`, `captureExceptionWithReference`, `captureMessage`, `flush`, `flushWithResult`, `getStats`, `getDeliveryStatus`, `destroy`, `formatEventReference`, `context`/`getContext`, `beforeSend`, `sanitizeUrl`, `sampleRate`, `maxBatchSize`, `maxQueueSize`, `flushIntervalMs`, `transportTimeoutMs`, `pauseWhileOffline`, `headers`, `Retry-After` 처리, `visibilitychange`/`pagehide` `sendBeacon` 전송(사용자 지정 `headers` 사용 시 생략).
+- **제외 기능**: `persistentQueue`(`localStorage`), breadcrumb(`addBreadcrumb`, `beforeBreadcrumb`, 내비게이션/네트워크 breadcrumb), 자동 `fetch`/`XHR`/`console.error`/리소스 오류 계측, `Error.cause` 추적, React 18 개발 모드 렌더 재실행 스택 검사, `preset`, `ignoreMessages`, `dedupeIntervalMs`, `maxEventsPerMinute`, `getDiagnostics`.
+- **크기 및 React 호환성**: ESM gzip 8 KiB 예산 안에서 빌드합니다(측정값 약 6.3 KiB gzip, 전체 진입점 약 14.0 KiB gzip). `@ihyeon/browser-error-log-react`의 `ErrorBoundary`와 그대로 함께 동작하며 `"sideEffects": false`로 전체 SDK의 미사용 기능이 트리 셰이킹됩니다.
+
 ## 호환성
 
-- **모듈 형식**: ESM(`import`)·CommonJS(`require`)·TypeScript 선언(`.d.ts`)을 제공하며 ES2020 대상으로 빌드합니다. `"sideEffects": false`를 선언하며 import 시점의 부작용은 없습니다(계측은 `init()` 호출 시 시작).
+- **모듈 형식**: `.` 및 `./lite` 하위 경로 모두 ESM(`import`)·CommonJS(`require`)·TypeScript 선언(`.d.ts`)을 제공하며 ES2020 대상으로 빌드합니다. `"sideEffects": false`를 선언하며 import 시점의 부작용은 없습니다(계측은 `init()` 호출 시 시작).
 - **최소 환경**: `fetch`, `Promise`, `URL`, `AbortController`를 지원하는 ES2020 브라우저(`navigator.sendBeacon`은 지원 시 사용). 런타임 프레임워크 의존성이 없으며 React가 필요하지 않습니다.
-- **검증한 브라우저**: Playwright 기반 데스크톱 Chromium·Firefox·WebKit(`npm run check:browser`), 그리고 iOS 18.6 시뮬레이터 Mobile Safari에서 오류 수집·오프라인→온라인 동일 `eventId` 재전송·`pagehide`/`sendBeacon` 전송을 확인했습니다.
-- **React·Next.js App Router·SSR**: SSR에서 import 및 `init()` 호출이 안전합니다(서버 오류를 수집하지 않는 no-op 클라이언트 반환). React 18·19 및 Next.js App Router(Next.js 16.5.1 + `@ihyeon/browser-error-log-react`)의 브라우저/클라이언트 진입점에서 동작을 확인했습니다.
-- **검증하지 않은 환경**: 물리 iOS/Android 실기기, 네이티브 임베디드 WebView(`WKWebView`·Android `WebView`), Android 에뮬레이터 Chrome, 구형 ES5/IE 브라우저, Web Worker·Service Worker, SSR no-op 외 비브라우저 런타임.
+- **검증한 브라우저·WebView**: Playwright 기반 데스크톱 Chromium·Firefox·WebKit(`npm run check:browser`), iOS 18.6 시뮬레이터 Mobile Safari, 그리고 Android 16(API 36) 에뮬레이터 System WebView(`com.google.android.webview` 133.0.6943.137)에서 전체 SDK와 `./lite` 모두 오류 수집·오프라인→온라인 동일 `eventId` 재전송·`pagehide`/`sendBeacon` 전송을 확인했습니다. 시뮬레이터/에뮬레이터 검증은 물리 실기기 검증을 대체하지 않습니다.
+- **React·SSR·프레임워크**: SSR에서 import 및 `init()` 호출이 안전합니다(서버 오류를 수집하지 않는 no-op 클라이언트 반환). `@ihyeon/browser-error-log-react`와 함께 React 18·19, Next.js 16.5.1 App Router, Vite 8 SSR(`renderToString` + `hydrateRoot`), React Router v7(`<ErrorBoundary resetKey={location.pathname}>`) 클라이언트 진입점에서 동작을 확인했습니다.
+- **검증하지 않은 환경**: 물리 iOS/Android 실기기, iOS `WKWebView`, Android 에뮬레이터 Chrome, 구형 ES5/IE 브라우저, Web Worker·Service Worker, SSR no-op 외 비브라우저 런타임.
 
 ## 호스팅과 비용
 

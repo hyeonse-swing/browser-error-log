@@ -85,6 +85,7 @@ await consumer('browser-only', [
 ], ['@ihyeon/browser-error-log', '@ihyeon/browser-error-log-protocol'], `
   import { createRequire } from 'node:module';
   import { init } from '@ihyeon/browser-error-log';
+  import { init as initLite, formatEventReference as formatLiteRef } from '@ihyeon/browser-error-log/lite';
   import { SDK_VERSION } from '@ihyeon/browser-error-log-protocol';
   if (SDK_VERSION !== '${version}') throw Error('Protocol version differs');
   const require = createRequire(import.meta.url);
@@ -96,13 +97,21 @@ await consumer('browser-only', [
   const diagnostics = client.getDiagnostics();
   if (diagnostics.dropped !== 0 || diagnostics.inFlight !== 0 || diagnostics.filtered !== 0 || diagnostics.deduplicated !== 0
     || Object.values(diagnostics.droppedByReason).some(count => count !== 0)) throw Error('SSR diagnostics invalid');
+  const lite = initLite({ project: 'registry-lite', deliveryStatusLimit: 2 });
+  if (formatLiteRef({ project: 'registry-lite', eventId: '1' }) !== '{"project":"registry-lite","eventId":"1"}') throw Error('Lite formatter invalid');
+  if (lite.captureMessage('ssr') !== undefined || lite.getDeliveryStatus('x').state !== 'unknown') throw Error('Lite SSR invalid');
+  await lite.flushWithResult(); lite.destroy();
 `, `
   const { init } = require('@ihyeon/browser-error-log');
+  const { init: initLite } = require('@ihyeon/browser-error-log/lite');
   const { SDK_VERSION } = require('@ihyeon/browser-error-log-protocol');
   if (SDK_VERSION !== '${version}') throw Error('Protocol CJS version differs');
   const client = init({ project: 'registry-smoke' });
   if (client.getDiagnostics().droppedByReason.rateLimit !== 0) throw Error('CJS diagnostics missing');
   client.destroy();
+  const lite = initLite({ project: 'registry-lite' });
+  if (lite.getDeliveryStatus('x').state !== 'unknown') throw Error('Lite CJS invalid');
+  lite.destroy();
 `);
 
 await consumer('react', [
@@ -119,11 +128,15 @@ await consumer('react', [
   init({ project: 'registry-smoke' }).destroy();
 `, `
   import { init, type TransportContext, type BrowserErrorLogClient, type BrowserErrorLogBreadcrumbClient, type BrowserErrorLogDiagnosticsClient, type BrowserErrorLogDiagnostics, type BrowserErrorLogDropReason } from '@ihyeon/browser-error-log';
+  import { init as initLite, type BrowserErrorLogLiteClient } from '@ihyeon/browser-error-log/lite';
   import { ErrorBoundary } from '@ihyeon/browser-error-log-react';
   import { EVENT_LABELS, type EventBatch } from '@ihyeon/browser-error-log-protocol';
   const client = init({ project: 'registry-smoke', enabled: false, captureGlobalErrors: false, captureUnhandledRejections: false, captureNavigation: true, captureNetworkBreadcrumbs: true, captureErrorCause: true, captureResourceErrors: true,
     beforeBreadcrumb: breadcrumb => breadcrumb.category === 'http' ? null : breadcrumb, ignoreMessages: ['Expected diagnostic'] as const, dedupeIntervalMs: 5000, pauseWhileOffline: true, maxBatchSize: 5, sampleRate: 0.1, maxEventsPerMinute: 60,
     transport: async (batch: EventBatch, context: TransportContext) => { void batch; void context.signal; } });
+  const lite: BrowserErrorLogLiteClient = initLite({ project: 'registry-lite', enabled: false, headers: { 'X-Key': '1' } });
+  const liteView = <ErrorBoundary client={lite} fallback={<p>Lite Fallback</p>}><p>Ready</p></ErrorBoundary>;
+  void liteView; lite.destroy();
   client.captureException(new Error(EVENT_LABELS.manual));
   client.addBreadcrumb({ category: 'action', message: 'Registry consumer', data: { attempt: 1 } }); client.clearBreadcrumbs();
   const oldClient: BrowserErrorLogClient = {captureException(){},flush:async()=>{},destroy(){},getStats:()=>({queued:0,sent:0,dropped:0})};

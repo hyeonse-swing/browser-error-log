@@ -77,9 +77,13 @@ SSR 프레임워크에서는 클라이언트 진입점을 사용하세요. 서�
 
 ## 호환성
 
-- **모듈 형식**: ESM(`import`)·CommonJS(`require`)·TypeScript 선언(`.d.ts`)을 제공하며 ES2020 대상으로 빌드합니다. `"sideEffects": false`를 선언하고 ESM·CJS 출력 모두 최상단에 `"use client";` 지시어를 포함합니다.
+- **모듈 형식**: ESM(`import`)·CommonJS(`require`)·TypeScript 선언(`.d.ts`)을 제공하며 ES2020 대상으로 빌드합니다. `"sideEffects": false`를 선언하고 ESM·CJS 출력 모두 최상단에 `"use client";` 지시어를 포함합니다. `@ihyeon/browser-error-log`와 `@ihyeon/browser-error-log/lite` 클라이언트 모두 지원합니다.
 - **React**: peer 의존성은 `react: >=18 <20`입니다. React 18(픽스처 테스트)과 React 19(단위 테스트 및 신규 소비 환경)에서 검증했습니다.
-- **Next.js App Router 및 SSR**: Next.js 16.5.1(Turbopack·webpack 프로덕션 빌드)에서 Server Component가 `ErrorBoundary`를 직접 import하고, Playwright Chromium에서 클라이언트 렌더 오류가 fallback과 로컬 수집기에 기록되는 것을 확인했습니다. SSR에서 import는 안전하며 `ErrorBoundary`는 서버 오류가 아닌 클라이언트 React 렌더 오류(`componentDidCatch`)를 처리합니다.
+- **Next.js App Router·Vite SSR·React Router v7**:
+  - **Next.js 16.5.1 App Router**: Server Component에서 `ErrorBoundary`를 직접 import하고 Client Component에서 전체 또는 `./lite` 클라이언트를 연결해 Playwright Chromium에서 fallback 표시·수집기 기록·복구를 확인했습니다.
+  - **Vite 8 SSR**: `renderToString` + `hydrateRoot`와 `@ihyeon/browser-error-log/lite` 조합으로 Playwright Chromium에서 하이드레이션 오류 없이 클라이언트 렌더 오류 수집과 복구를 확인했습니다.
+  - **React Router v7**: `<ErrorBoundary resetKey={location.pathname}>` 다중 라우트 앱에서 `/broken` 진입 시 fallback 표시 및 1회 수집, `/ok` 이동 시 수동 리셋 클릭 없이 자동 복구되는 것을 확인했습니다.
+  - SSR에서 import는 안전하며 `ErrorBoundary`는 서버 오류가 아닌 클라이언트 React 렌더 오류(`componentDidCatch`)를 처리합니다.
 - **브라우저·최소 환경**: `@ihyeon/browser-error-log`(ES2020 브라우저)와 React 18·19 환경을 따릅니다. Chromium(Playwright)과 jsdom에서 검증했습니다.
 - **검증하지 않은 환경**: React 17 이하, React 20 이상, React Native, Preact/compat, Next.js Pages Router, Remix·Astro·Expo, 물리 모바일 실기기.
 

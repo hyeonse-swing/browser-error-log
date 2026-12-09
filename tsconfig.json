@@ -13,6 +13,7 @@
     "types": ["node", "vitest/globals"],
     "paths": {
       "@ihyeon/browser-error-log-protocol": ["./packages/protocol/src/index.ts"],
+      "@ihyeon/browser-error-log/lite": ["./packages/browser/src/lite.ts"],
       "@ihyeon/browser-error-log": ["./packages/browser/src/index.ts"],
       "@ihyeon/browser-error-log-react": ["./packages/react/src/index.tsx"]
     }

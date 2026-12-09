@@ -421,13 +421,39 @@ The SDK attempts the same bounded beacon on `window.pagehide` as a supplementary
 
 Lifecycle events and beacon acceptance are best effort, not collector storage acknowledgements. As described in the [browser API documentation](https://developer.mozilla.org/en-US/docs/Web/API/Navigator/sendBeacon#legacy_events), lifecycle events may be absent when a mobile browser is terminated. This supplementary path does not guarantee delivery on tab closure or process termination.
 
+## Lightweight entrypoint (`@ihyeon/browser-error-log/lite`)
+
+When bundle size matters more than automatic breadcrumbs, `fetch`/`XHR` patching, `console.error` capture, DOM resource errors, or `localStorage` persistence, import the subpath entrypoint:
+
+```ts
+import { init, formatEventReference } from '@ihyeon/browser-error-log/lite';
+
+export const errorLog = init({
+  project: 'my-web',
+  endpoint: '/api/events',
+  environment: 'production',
+  release: 'my-release',
+  headers: { 'X-App-Client': 'web-lite' }, // optional; disables sendBeacon when set
+  sampleRate: 1,
+  pauseWhileOffline: true,
+  deliveryStatusLimit: 20,
+});
+
+const ref = errorLog.captureExceptionWithReference(new Error('Checkout failed'));
+const msgId = errorLog.captureMessage('Fallback payment method used');
+```
+
+- **Included**: `init`, global `error` and `unhandledrejection` capture, `captureException`, `captureExceptionWithReference`, `captureMessage`, `flush`, `flushWithResult`, `getStats`, `getDeliveryStatus`, `destroy`, `formatEventReference`, `context`/`getContext`, `beforeSend`, `sanitizeUrl`, `sampleRate`, `maxBatchSize`, `maxQueueSize`, `flushIntervalMs`, `transportTimeoutMs`, `pauseWhileOffline`, `headers`, `Retry-After` handling, and `visibilitychange`/`pagehide` `sendBeacon` delivery (skipped when custom `headers` are configured).
+- **Omitted**: `persistentQueue` (`localStorage`), breadcrumbs (`addBreadcrumb`, `beforeBreadcrumb`, navigation/network breadcrumbs), automatic `fetch`/`XHR`/`console.error`/resource-error instrumentation, `Error.cause` traversal, React 18 dev render-replay stack inspection, `preset`, `ignoreMessages`, `dedupeIntervalMs`, `maxEventsPerMinute`, and `getDiagnostics`.
+- **Size & React compatibility**: Enforced under an 8 KiB ESM gzip budget (measured ~6.3 KiB gzip vs ~14.0 KiB gzip for the full entrypoint). Works directly with `ErrorBoundary` from `@ihyeon/browser-error-log-react` (`"sideEffects": false` keeps omitted full-SDK features tree-shaken out).
+
 ## Compatibility
 
-- **Module formats**: Dual ESM (`import`) and CommonJS (`require`) with TypeScript declarations (`.d.ts`), ES2020 output, and `"sideEffects": false` (no top-level side effects on import; instrumentation runs only when `init()` is called).
+- **Module formats**: Dual ESM (`import`) and CommonJS (`require`) with TypeScript declarations (`.d.ts`) for both `.` and `./lite` exports, ES2020 output, and `"sideEffects": false` (no top-level side effects on import; instrumentation runs only when `init()` is called).
 - **Minimum environments**: ES2020 browsers with `fetch`, `Promise`, `URL`, and `AbortController` (`navigator.sendBeacon` used when available). Zero runtime framework dependencies; React is not required.
-- **Browsers verified**: Desktop Chromium, Firefox, and WebKit via Playwright (`npm run check:browser`); iOS 18.6 Simulator Mobile Safari verified for error capture, offline→online queued delivery preserving `eventId`, and `pagehide`/`sendBeacon` flush.
-- **React, Next.js App Router, and SSR**: Safe to import and call `init()` during SSR (returns an inert no-op client without collecting server errors). Works in browser/client entry points with React 18/19 and Next.js App Router (verified on Next.js 16.5.1 alongside `@ihyeon/browser-error-log-react`).
-- **Not verified**: Physical iOS/Android hardware, embedded native WebViews (`WKWebView` / Android `WebView`), Android emulator Chrome, legacy ES5/IE browsers, Web Workers / Service Workers, and non-browser server runtimes beyond SSR no-op safety.
+- **Browsers & WebViews verified**: Desktop Chromium, Firefox, and WebKit via Playwright (`npm run check:browser`); iOS 18.6 Simulator Mobile Safari; and Android 16 (API 36) Emulator System WebView (`com.google.android.webview` 133.0.6943.137) verified for both the full SDK and `./lite` (capture & flush, offline→online queued delivery preserving `eventId`, and `pagehide`/`sendBeacon` navigation flush). Simulator/emulator verification does not replace physical hardware testing.
+- **React, SSR & frameworks**: Safe to import and call `init()` during SSR (returns an inert no-op client without collecting server errors). Works in browser/client entry points with React 18/19, Next.js 16.5.1 App Router, Vite 8 SSR (`renderToString` + `hydrateRoot`), and React Router v7 (`<ErrorBoundary resetKey={location.pathname}>`) alongside `@ihyeon/browser-error-log-react`.
+- **Not verified**: Physical iOS/Android hardware, iOS `WKWebView`, Android emulator Chrome, legacy ES5/IE browsers, Web Workers / Service Workers, and non-browser server runtimes beyond SSR no-op safety.
 
 ## Hosting and costs
 
