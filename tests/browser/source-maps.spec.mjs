@@ -68,6 +68,7 @@ test.beforeAll(async () => {
   await copyFile('packages/browser/dist/index.js', join(publicDir, 'sdk.js'));
   await copyFile('dist/viewer/index.html', join(publicDir, 'viewer.html'));
   await copyFile('examples/source-maps/browser.html', join(publicDir, 'browser.html'));
+  await copyFile('examples/source-maps/browser.js', join(publicDir, 'browser.js'));
   await cp('dist/viewer/assets', join(publicDir, 'assets'), { recursive: true });
   await copyFile(fixture.expected.A.bundle, join(publicDir, 'assets', 'app.js'));
 

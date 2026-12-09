@@ -1069,6 +1069,32 @@ test('limits admitted browser events per client across sources and flushes', asy
 
 test('keeps fetch and XHR context without creating error events or exposing payloads', async ({ page }) => {
   const environment = randomUUID();
+  const sdkSource = await readFile('packages/browser/dist/index.js');
+  const app = createHttpServer((request, response) => {
+    if (request.url === '/sdk.js') {
+      response.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8' });
+      response.end(sdkSource);
+      return;
+    }
+    if (request.url === '/api/events' && request.method === 'POST') {
+      const chunks = [];
+      request.on('data', chunk => chunks.push(chunk));
+      request.on('end', async () => {
+        const upstream = await fetch(`${origin}/api/events`, {
+          method: 'POST',
+          headers: { 'Content-Type': request.headers['content-type'] ?? 'application/json' },
+          body: Buffer.concat(chunks),
+        });
+        response.writeHead(upstream.status, { 'Content-Type': upstream.headers.get('content-type') ?? 'application/json' });
+        response.end(Buffer.from(await upstream.arrayBuffer()));
+      });
+      return;
+    }
+    response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    response.end('<!doctype html><title>Network context app</title>');
+  });
+  await new Promise(resolve => app.listen(0, '127.0.0.1', resolve));
+  const appOrigin = `http://127.0.0.1:${app.address().port}`;
   const received = [];
   const network = createHttpServer((request, response) => {
     response.setHeader('Access-Control-Allow-Origin', '*');
@@ -1096,7 +1122,7 @@ test('keeps fetch and XHR context without creating error events or exposing payl
   const networkOrigin = `http://127.0.0.1:${network.address().port}`;
   const refusedPort = await availablePort();
   try {
-    await page.goto(`${origin}/`);
+    await page.goto(`${appOrigin}/`);
     const result = await page.evaluate(async ({ environment, networkOrigin, refusedPort }) => {
       const { init } = await import('/sdk.js');
       const client = init({ project: 'browser-test', environment, endpoint: '/api/events',
@@ -1157,6 +1183,8 @@ test('keeps fetch and XHR context without creating error events or exposing payl
     expect(await trail.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
     await trail.screenshot({ path: resolve(`output/playwright/network-${test.info().project.name}-mobile.png`) });
   } finally {
+    app.closeAllConnections();
+    await new Promise(resolve => app.close(resolve));
     network.closeAllConnections();
     await new Promise(resolve => network.close(resolve));
   }
