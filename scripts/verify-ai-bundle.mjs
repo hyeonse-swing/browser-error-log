@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { dirname, resolve, sep } from 'node:path';
 
 // Verify actual installed AI bundle contents, hashes, and portable link closure.
 export function verifyAiBundle(packageDirectory) {
@@ -44,16 +44,16 @@ export function verifyAiBundle(packageDirectory) {
 
   for (const [path, sha256] of Object.entries(manifest.files)) {
     const file = resolve(base, path);
-    assert(file.startsWith(base + '/'), 'Manifest path stays inside AI bundle');
+    assert(file.startsWith(base + sep), 'Manifest path stays inside AI bundle');
     const bytes = readFileSync(file);
     assert.equal(createHash('sha256').update(bytes).digest('hex'), sha256, path);
     if (path.endsWith('.md') || path === 'llms.txt') {
       for (const match of bytes.toString('utf8').matchAll(/\]\(([^\s)]+)\)/g)) {
         if (/^(https?:|#)/.test(match[1])) continue;
         const target = resolve(dirname(file), match[1].split('#')[0]);
-        assert(target.startsWith(base + '/'), `Local doc link stays in bundle: ${path} -> ${match[1]}`);
+        assert(target.startsWith(base + sep), `Local doc link stays in bundle: ${path} -> ${match[1]}`);
         assert(existsSync(target), `Bundled doc link exists: ${path} -> ${match[1]}`);
-        if (path.startsWith('skills/')) assert(target.startsWith(resolve(base, 'skills/browser-error-log') + '/'), 'Copied skill is self-contained');
+        if (path.startsWith('skills/')) assert(target.startsWith(resolve(base, 'skills/browser-error-log') + sep), 'Copied skill is self-contained');
       }
     }
   }

@@ -52,8 +52,11 @@ for (const name of ['browser', 'react', 'protocol']) {
       await cp(resolve(root, source), resolve(destination, source), { recursive: true });
     }
     const files = {};
-    for (const file of await filesUnder(destination)) {
-      files[relative(destination, file)] = createHash('sha256').update(await readFile(file)).digest('hex');
+    const entries = (await filesUnder(destination))
+      .map(file => [relative(destination, file).replaceAll('\\', '/'), file])
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    for (const [key, file] of entries) {
+      files[key] = createHash('sha256').update(await readFile(file)).digest('hex');
     }
     await writeFile(resolve(destination, 'manifest.json'), JSON.stringify({
       schemaVersion: 1,
