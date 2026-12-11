@@ -37,6 +37,144 @@ jobs:
         run: |
           npm run check:package
           npm run check:micro
+      - name: Verify package compatibility (publint, attw, pnpm strict)
+        run: |
+          mkdir -p "$RUNNER_TEMP/compat-tools" "$RUNNER_TEMP/compat-tarballs"
+          npm install --prefix "$RUNNER_TEMP/compat-tools" --ignore-scripts --no-audit --no-fund publint @arethetypeswrong/cli pnpm@10
+          npm pack --workspace @ihyeon/browser-error-log-protocol --workspace @ihyeon/browser-error-log --workspace @ihyeon/browser-error-log-react --pack-destination "$RUNNER_TEMP/compat-tarballs" --offline --ignore-scripts --no-audit --no-fund
+          for tarball in "$RUNNER_TEMP/compat-tarballs"/*.tgz; do
+            "$RUNNER_TEMP/compat-tools/node_modules/.bin/publint" --strict "$tarball"
+            "$RUNNER_TEMP/compat-tools/node_modules/.bin/attw" "$tarball"
+          done
+          PNPM_BIN="$RUNNER_TEMP/compat-tools/node_modules/.bin/pnpm" TARBALL_DIR="$RUNNER_TEMP/compat-tarballs" node --input-type=module <<'JS'
+          import { execFileSync } from 'node:child_process';
+          import { mkdtempSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+          import { tmpdir } from 'node:os';
+          import { join, resolve } from 'node:path';
+
+          const root = process.cwd();
+          const pnpm = process.env.PNPM_BIN;
+          const tarDir = process.env.TARBALL_DIR;
+          const scratch = mkdtempSync(join(tmpdir(), 'bel-pnpm-strict-'));
+          const peersDir = join(scratch, 'peers');
+          mkdirSync(peersDir, { recursive: true });
+          try {
+            const tarballs = readdirSync(tarDir);
+            const findTarball = pattern => {
+              const match = tarballs.find(name => pattern.test(name));
+              if (!match) throw new Error(`Missing tarball matching ${pattern}`);
+              return join(tarDir, match);
+            };
+            const protocolTgz = findTarball(/^ihyeon-browser-error-log-protocol-\d+\.\d+\.\d+\.tgz$/);
+            const browserTgz = findTarball(/^ihyeon-browser-error-log-\d+\.\d+\.\d+\.tgz$/);
+            const reactTgz = findTarball(/^ihyeon-browser-error-log-react-\d+\.\d+\.\d+\.tgz$/);
+            const [reactDepTgz, typesReactTgz, csstypeTgz] = JSON.parse(execFileSync('npm', [
+              'pack',
+              ...['react', '@types/react', 'csstype'].map(name => join(root, 'node_modules', name)),
+              '--json', '--pack-destination', peersDir,
+              '--offline', '--ignore-scripts', '--update-notifier=false', '--no-audit', '--no-fund',
+            ], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }))
+              .map(entry => join(peersDir, entry.filename));
+
+            const overrides = {
+              '@ihyeon/browser-error-log-protocol': `file:${protocolTgz}`,
+              '@ihyeon/browser-error-log': `file:${browserTgz}`,
+              '@ihyeon/browser-error-log-react': `file:${reactTgz}`,
+              react: `file:${reactDepTgz}`,
+              '@types/react': `file:${typesReactTgz}`,
+              csstype: `file:${csstypeTgz}`,
+            };
+            const storeDir = join(scratch, 'store');
+
+            const browserOnly = join(scratch, 'browser-only');
+            mkdirSync(browserOnly);
+            writeFileSync(join(browserOnly, 'package.json'), JSON.stringify({
+              name: 'pnpm-browser-only', private: true, type: 'module',
+              dependencies: { '@ihyeon/browser-error-log': `file:${browserTgz}` },
+              pnpm: { overrides },
+            }, null, 2));
+            execFileSync(pnpm, ['install', '--offline', '--ignore-scripts', '--store-dir', storeDir], { cwd: browserOnly, stdio: 'inherit' });
+            execFileSync(process.execPath, ['--input-type=module', '-e', `
+              import { init, formatEventReference } from '@ihyeon/browser-error-log';
+              import { init as initLite, formatEventReference as formatLite } from '@ihyeon/browser-error-log/lite';
+              init({ project: 'pnpm-browser' }).destroy();
+              initLite({ project: 'pnpm-lite' }).destroy();
+              if (formatEventReference({ project: 'p', eventId: '1' }) !== '{"project":"p","eventId":"1"}') throw Error('ESM browser formatter failed');
+              if (formatLite({ project: 'p', eventId: '2' }) !== '{"project":"p","eventId":"2"}') throw Error('ESM lite formatter failed');
+            `], { cwd: browserOnly, stdio: 'inherit' });
+            execFileSync(process.execPath, ['-e', `
+              const { init } = require('@ihyeon/browser-error-log');
+              const { init: initLite } = require('@ihyeon/browser-error-log/lite');
+              init({ project: 'pnpm-cjs' }).destroy();
+              initLite({ project: 'pnpm-cjs-lite' }).destroy();
+            `], { cwd: browserOnly, stdio: 'inherit' });
+
+            const full = join(scratch, 'full');
+            mkdirSync(full);
+            writeFileSync(join(full, 'package.json'), JSON.stringify({
+              name: 'pnpm-full', private: true, type: 'module',
+              dependencies: {
+                '@ihyeon/browser-error-log-protocol': `file:${protocolTgz}`,
+                '@ihyeon/browser-error-log': `file:${browserTgz}`,
+                '@ihyeon/browser-error-log-react': `file:${reactTgz}`,
+                react: `file:${reactDepTgz}`,
+                '@types/react': `file:${typesReactTgz}`,
+                csstype: `file:${csstypeTgz}`,
+              },
+              pnpm: { overrides },
+            }, null, 2));
+            execFileSync(pnpm, ['install', '--offline', '--ignore-scripts', '--store-dir', storeDir], { cwd: full, stdio: 'inherit' });
+            execFileSync(process.execPath, ['--input-type=module', '-e', `
+              import { SCHEMA_VERSION } from '@ihyeon/browser-error-log-protocol';
+              import { init } from '@ihyeon/browser-error-log';
+              import { init as initLite } from '@ihyeon/browser-error-log/lite';
+              import { ErrorBoundary } from '@ihyeon/browser-error-log-react';
+              if (SCHEMA_VERSION !== 1 || typeof ErrorBoundary !== 'function') throw Error('ESM full check failed');
+              init({ project: 'pnpm-full' }).destroy();
+              initLite({ project: 'pnpm-full-lite' }).destroy();
+            `], { cwd: full, stdio: 'inherit' });
+            execFileSync(process.execPath, ['-e', `
+              const { SCHEMA_VERSION } = require('@ihyeon/browser-error-log-protocol');
+              const { init } = require('@ihyeon/browser-error-log');
+              const { init: initLite } = require('@ihyeon/browser-error-log/lite');
+              const { ErrorBoundary } = require('@ihyeon/browser-error-log-react');
+              if (SCHEMA_VERSION !== 1 || typeof ErrorBoundary !== 'function') throw Error('CJS full check failed');
+              init({ project: 'pnpm-full-cjs' }).destroy();
+              initLite({ project: 'pnpm-full-lite-cjs' }).destroy();
+            `], { cwd: full, stdio: 'inherit' });
+            writeFileSync(join(full, 'check-esm.tsx'), `
+              import { SCHEMA_VERSION, type EventBatch } from '@ihyeon/browser-error-log-protocol';
+              import { init, type BrowserErrorLogClient } from '@ihyeon/browser-error-log';
+              import { init as initLite, type BrowserErrorLogLiteClient } from '@ihyeon/browser-error-log/lite';
+              import { ErrorBoundary } from '@ihyeon/browser-error-log-react';
+              const batch: EventBatch = { schemaVersion: SCHEMA_VERSION, events: [] };
+              const client: BrowserErrorLogClient = init({ project: 'pnpm-ts' });
+              const lite: BrowserErrorLogLiteClient = initLite({ project: 'pnpm-ts-lite' });
+              const node = <ErrorBoundary client={client}><p>ok</p></ErrorBoundary>;
+              void batch; void lite; void node;
+            `);
+            writeFileSync(join(full, 'check-cjs.cts'), `
+              import { SCHEMA_VERSION, type EventBatch } from '@ihyeon/browser-error-log-protocol';
+              import { init, type BrowserErrorLogClient, type PersistentQueueOptions } from '@ihyeon/browser-error-log';
+              import { init as initLite, type BrowserErrorLogLiteClient } from '@ihyeon/browser-error-log/lite';
+              import { ErrorBoundary, type ErrorBoundaryProps } from '@ihyeon/browser-error-log-react';
+              const batch: EventBatch = { schemaVersion: SCHEMA_VERSION, events: [] };
+              const pq: PersistentQueueOptions = { key: 'k' };
+              const client: BrowserErrorLogClient = init({ project: 'pnpm-cts', persistentQueue: pq });
+              const lite: BrowserErrorLogLiteClient = initLite({ project: 'pnpm-cts-lite' });
+              const props: ErrorBoundaryProps = { client, children: null };
+              void batch; void lite; void props; void ErrorBoundary;
+            `);
+            execFileSync(process.execPath, [
+              resolve(root, 'node_modules/typescript/bin/tsc'),
+              '--noEmit', '--strict', '--target', 'ES2022',
+              '--module', 'NodeNext', '--moduleResolution', 'NodeNext',
+              '--jsx', 'react-jsx', 'check-esm.tsx', 'check-cjs.cts',
+            ], { cwd: full, stdio: 'inherit' });
+          } finally {
+            rmSync(scratch, { recursive: true, force: true });
+          }
+          JS
       - name: Start a disposable source-map collector
         env:
           MICRO_PROJECTS: sample-web
@@ -70,6 +208,28 @@ jobs:
           assert.equal(await register('A'), 1);
           await assert.rejects(register('B'), /HTTP 409/);
           JS
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: '.nvmrc'
+          package-manager-cache: false
+      - name: Install dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Verify release logic
+        run: node --test scripts/release.test.mjs
+      - name: Verify types, tests and build
+        run: npm run check
+      - name: Verify packaged consumers
+        run: npm run check:package
+      - name: Verify collector
+        run: npm run check:micro
 
   browser:
     needs: checks

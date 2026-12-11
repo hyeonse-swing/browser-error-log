@@ -1,6 +1,7 @@
 import { build } from 'esbuild';
 import { execFileSync } from 'node:child_process';
-import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 
 const tsconfig = JSON.parse(await readFile('tsconfig.json', 'utf8'));
@@ -66,6 +67,26 @@ for (const { pkg, files } of entries) {
     }
   }
 }
-execFileSync('node', ['node_modules/typescript/bin/tsc', '-p', 'tsconfig.build.json'], { stdio: 'inherit' });
-for (const pkg of ['protocol', 'browser', 'react']) await cp(`dist/types/${pkg}/src`, `packages/${pkg}/dist`, { recursive: true });
+async function writeCjsDeclarations(dir) {
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    const file = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      await writeCjsDeclarations(file);
+    } else if (entry.isFile() && entry.name.endsWith('.d.ts')) {
+      const source = await readFile(file, 'utf8');
+      const rewritten = source.replace(
+        /(\b(?:from|import)\s*(?:\(\s*)?['"])(\.{1,2}\/[^'"]+)\.js(['"])/g,
+        '$1$2.cjs$3',
+      );
+      await writeFile(file.replace(/\.d\.ts$/, '.d.cts'), rewritten, 'utf8');
+    }
+  }
+}
+
+execFileSync(process.execPath, ['node_modules/typescript/bin/tsc', '-p', 'tsconfig.build.json'], { stdio: 'inherit' });
+for (const pkg of ['protocol', 'browser', 'react']) {
+  const dir = `packages/${pkg}/dist`;
+  await cp(`dist/types/${pkg}/src`, dir, { recursive: true });
+  await writeCjsDeclarations(dir);
+}
 await import('./build-ai-docs.mjs');

@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { verifyAiBundle } from './verify-ai-bundle.mjs';
 
 // Install the actual package tarballs in an isolated consumer, without tsconfig aliases.
@@ -11,9 +11,18 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const scratch = mkdtempSync(join(tmpdir(), 'browser-error-log-package-check-'));
 const out = resolve(root, 'output/packages');
 mkdirSync(out, { recursive: true });
-const npm = (args, cwd = root) => execFileSync('npm', [
-  ...args, '--offline', '--update-notifier=false', '--ignore-scripts', '--no-audit', '--no-fund', '--cache', join(scratch, 'cache'),
-], { cwd, stdio: 'pipe', encoding: 'utf8' });
+const npmExecPath = process.env.npm_execpath;
+const npm = (args, cwd = root) => {
+  const fullArgs = [
+    ...args, '--offline', '--update-notifier=false', '--ignore-scripts', '--no-audit', '--no-fund', '--cache', join(scratch, 'cache'),
+  ];
+  if (npmExecPath && /\.[cm]?js$/i.test(npmExecPath)) {
+    return execFileSync(process.execPath, [npmExecPath, ...fullArgs], { cwd, stdio: 'pipe', encoding: 'utf8' });
+  }
+  return execFileSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', fullArgs, {
+    cwd, stdio: 'pipe', encoding: 'utf8', shell: process.platform === 'win32',
+  });
+};
 const pack = (args, destination) => JSON.parse(npm([
   'pack', ...args, '--json', '--pack-destination', destination,
 ])).map(pkg => join(destination, pkg.filename));
@@ -127,10 +136,21 @@ const referenceText: string | undefined = formatEventReference({project:'consume
 const node = <ErrorBoundary client={client} onCapture={ref => client.getDeliveryStatus(ref.eventId)} fallback={(_error, reset, ref, text) => <button onClick={reset}>{text ?? ref?.eventId}</button>}><p>Ready</p></ErrorBoundary>;
 void node; client.destroy();`);
 execFileSync(process.execPath, [join(root, 'node_modules/typescript/bin/tsc'), '--noEmit', '--strict', '--target', 'ES2022', '--module', 'NodeNext', '--moduleResolution', 'NodeNext', '--jsx', 'react-jsx', 'consumer.tsx'], { cwd: consumer, stdio: 'inherit' });
+writeFileSync(join(consumer, 'consumer-cjs.cts'), `import { init, type BrowserErrorLogClient, type PersistentQueueOptions } from '@ihyeon/browser-error-log';
+import { init as initLite, type BrowserErrorLogLiteClient } from '@ihyeon/browser-error-log/lite';
+import { SCHEMA_VERSION, type EventBatch } from '@ihyeon/browser-error-log-protocol';
+import { ErrorBoundary, type ErrorBoundaryProps } from '@ihyeon/browser-error-log-react';
+const persistentQueue: PersistentQueueOptions = { key: 'cjs-check' };
+const client: BrowserErrorLogClient = init({ project: 'cjs', enabled: false, persistentQueue });
+const lite: BrowserErrorLogLiteClient = initLite({ project: 'cjs-lite', enabled: false });
+const batch: EventBatch = { schemaVersion: SCHEMA_VERSION, events: [] };
+const props: ErrorBoundaryProps = { client, children: null };
+void lite; void batch; void props; void ErrorBoundary;`);
+execFileSync(process.execPath, [join(root, 'node_modules/typescript/bin/tsc'), '--noEmit', '--strict', '--target', 'ES2022', '--module', 'NodeNext', '--moduleResolution', 'NodeNext', 'consumer-cjs.cts'], { cwd: consumer, stdio: 'inherit' });
 execFileSync(process.execPath, ['--input-type=module', '-e', `import {init} from '@ihyeon/browser-error-log'; import {init as initLite} from '@ihyeon/browser-error-log/lite'; import {ErrorBoundary} from '@ihyeon/browser-error-log-react'; if(typeof ErrorBoundary!=='function') throw new Error('adapter missing'); const c=init({project:'ssr'}); await c.flush(); c.destroy(); const l=initLite({project:'ssr-lite'}); await l.flush(); l.destroy();`], { cwd: consumer, stdio: 'inherit' });
 execFileSync(process.execPath, ['-e', `const {init}=require('@ihyeon/browser-error-log');const {init:initLite}=require('@ihyeon/browser-error-log/lite');const {SCHEMA_VERSION}=require('@ihyeon/browser-error-log-protocol');const {ErrorBoundary}=require('@ihyeon/browser-error-log-react');if(SCHEMA_VERSION!==1||typeof ErrorBoundary!=='function')throw Error('exports invalid');const c=init({project:'ssr'});if(c.getDiagnostics().droppedByReason.rateLimit!==0)throw Error('CJS diagnostics missing');c.destroy();const l=initLite({project:'ssr-lite'});if(l.getDeliveryStatus('x').state!=='unknown')throw Error('Lite CJS delivery status missing');l.destroy();`], { cwd: consumer, stdio: 'inherit' });
 execFileSync(process.execPath, ['--input-type=module', '-e', `
-  import { build } from ${JSON.stringify(join(root, 'node_modules/esbuild/lib/main.js'))};
+  import { build } from ${JSON.stringify(pathToFileURL(join(root, 'node_modules/esbuild/lib/main.js')).href)};
   const result = await build({
     stdin: { contents: "import { init } from '@ihyeon/browser-error-log/lite'; import { ErrorBoundary } from '@ihyeon/browser-error-log-react'; export { init, ErrorBoundary };", resolveDir: ${JSON.stringify(consumer)} },
     bundle: true, minify: true, format: 'esm', external: ['react', 'react/jsx-runtime'], write: false,

@@ -82,7 +82,7 @@ try {
   assert.deepEqual(await send(), { accepted: 1, stored: 1, duplicates: 0 });
   assert.deepEqual(await send(), { accepted: 1, stored: 0, duplicates: 1 });
   await stop();
-  const sqliteFile = join(scratch, 'sqlite/events.sqlite');
+  const sqliteFile = join(scratch, 'sqlite', 'events.sqlite');
   const sqliteHash = () => readFile(sqliteFile).then(bytes => createHash('sha256').update(bytes).digest('hex'));
   const beforeExport = await sqliteHash();
   const sqliteDestination = join(scratch, 'sqlite-export.json');
@@ -114,7 +114,7 @@ try {
   await send();
   assert.equal((await fetch(`${address}/api/events`, { headers: auth })).status, 501);
   await stop();
-  const lines = (await readFile(join(scratch, 'jsonl/events.jsonl'), 'utf8')).trim().split('\n');
+  const lines = (await readFile(join(scratch, 'jsonl', 'events.jsonl'), 'utf8')).trim().split(/\r?\n/);
   assert.equal(lines.length, 2);
   const destination = join(scratch, 'export.json');
   execFileSync(process.execPath, [resolve('dist/micro-server/export.mjs'), join(scratch, 'jsonl'), destination], { stdio: 'pipe' });
@@ -129,5 +129,5 @@ try {
   console.log('Built-server smoke PASS: authenticated viewer, credentialless CORS ingest, SQLite read-only export/hash/restart, JSONL-only storage, viewer-compatible export.');
 } finally {
   await stop();
-  await rm(scratch, { recursive: true, force: true });
+  await rm(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 }

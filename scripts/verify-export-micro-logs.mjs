@@ -52,7 +52,7 @@ function failure(result, pattern) {
 }
 
 test.after(async () => {
-  await Promise.all(folders.map(path => rm(path, { recursive: true, force: true })));
+  await Promise.all(folders.map(path => rm(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })));
 });
 
 test('SQLite auto export is read-only, ordered, bounded, and accepted by the viewer importer', async () => {
@@ -70,7 +70,7 @@ test('SQLite auto export is read-only, ordered, bounded, and accepted by the vie
   const destination = join(directory, 'export.json');
   const summary = success(run(directory, destination));
   assert.deepEqual([summary.events, summary.omitted, summary.partial], [3, 0, true]);
-  assert.equal((await stat(destination)).mode & 0o777, 0o600);
+  if (process.platform !== 'win32') assert.equal((await stat(destination)).mode & 0o777, 0o600);
   const output = await readFile(destination, 'utf8');
   assert.deepEqual(JSON.parse(output).events.map(item => [item.project, item.eventId]),
     [['web', 'newer'], ['z-project', 'same'], ['a-project', 'same']]);
@@ -119,9 +119,17 @@ test('empty, missing, symlinked and corrupt databases fail safely or export an e
   assert.deepEqual(JSON.parse(await readFile(empty, 'utf8')), { schemaVersion: 1, partial: true, events: [] });
   await rm(join(directory, 'events.sqlite'));
   await writeFile(join(directory, 'real.db'), 'not a database');
-  await symlink(join(directory, 'real.db'), join(directory, 'events.sqlite'));
-  failure(run(directory, missing, '--storage=sqlite'), /regular file, not a symbolic link/);
-  await rm(join(directory, 'events.sqlite'));
+  let symlinkCreated = false;
+  try {
+    await symlink(join(directory, 'real.db'), join(directory, 'events.sqlite'));
+    symlinkCreated = true;
+  } catch (error) {
+    if (process.platform !== 'win32' || error?.code !== 'EPERM') throw error;
+  }
+  if (symlinkCreated) {
+    failure(run(directory, missing, '--storage=sqlite'), /regular file, not a symbolic link/);
+    await rm(join(directory, 'events.sqlite'));
+  }
   await writeFile(join(directory, 'events.sqlite'), 'not a database');
   failure(run(directory, missing, '--storage=sqlite'), /database disk image is malformed|file is not a database/);
   await assert.rejects(stat(missing), { code: 'ENOENT' });
