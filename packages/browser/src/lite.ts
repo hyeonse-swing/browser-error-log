@@ -6,11 +6,11 @@ import {
   DESTROYED, HttpDeliveryError, MAX_BATCH_BYTES, MAX_BATCH_EVENTS, MAX_BEACON_BYTES,
   MAX_BEACON_EVENTS, MAX_TIMER_DELAY_MS, RETRY_DELAYS_MS, RUNTIMES, ContextResolutionError,
   UrlSanitizationError, absoluteUrl, boundedNumber, byteLength, captureFlag, cleanContext,
-  cleanText, cleanUrl, errorFields, isAbort, newId, now, read, retryAfterMilliseconds,
-  safeString, sanitizeHeaders,
+  cleanText, cleanUrl, currentHref, currentOrigin, errorFields, isAbort, isGlobalErrorTarget,
+  newId, now, read, retryAfterMilliseconds, runtimeFetch, runtimeHost, safeString, sanitizeHeaders,
   type ActiveBatchState, type BrowserErrorLogClient, type BrowserErrorLogDeliveryStatus,
   type BrowserErrorLogDropReason, type BrowserErrorLogFlushResult, type CaptureExtra,
-  type TransportContext,
+  type RuntimeHost, type TransportContext,
 } from './shared.js';
 
 export type { ErrorEventRecord, EventBatch, EventReference, Runtime } from '@ihyeon/browser-error-log-protocol';
@@ -70,6 +70,8 @@ export interface BrowserErrorLogLiteClient extends BrowserErrorLogClient {
 }
 
 class LiteClient implements BrowserErrorLogLiteClient {
+  private readonly host?: RuntimeHost;
+  private readonly hasDocument: boolean;
   private readonly active: boolean;
   private readonly endpoint?: string;
   private readonly headers?: Record<string, string>;
@@ -105,7 +107,10 @@ class LiteClient implements BrowserErrorLogLiteClient {
   constructor(options: BrowserErrorLogLiteOptions) {
     options = { ...options };
     this.options = options;
-    this.active = options.enabled !== false && typeof window !== 'undefined' && typeof document !== 'undefined';
+    const host = runtimeHost();
+    this.host = host;
+    this.hasDocument = typeof document !== 'undefined';
+    this.active = options.enabled !== false && host !== undefined;
     this.captureGlobalErrors = captureFlag(options.captureGlobalErrors, true);
     this.captureUnhandledRejections = captureFlag(options.captureUnhandledRejections, true);
     this.captureStack = captureFlag(options.captureStack, true);
@@ -117,16 +122,18 @@ class LiteClient implements BrowserErrorLogLiteClient {
     this.transportTimeoutMs = boundedNumber(options.transportTimeoutMs, 250, 60_000, 5_000);
     this.deliveryStatusLimit = boundedNumber(options.deliveryStatusLimit, 0, 100, 0);
     if (this.deliveryStatusLimit > 0) this.deliveryStatuses = new Map();
-    if (!this.active) return;
+    if (!this.active || !host) return;
     if (typeof options.project !== 'string' || !options.project.slice(0, 80).trim()) throw new Error('project is required');
     if (!options.transport && !options.endpoint) throw new Error('endpoint or transport is required');
     this.endpoint = options.endpoint ? absoluteUrl(options.endpoint) : undefined;
     this.headers = sanitizeHeaders(options.headers);
-    if (this.captureGlobalErrors) window.addEventListener('error', this.onError);
-    if (this.captureUnhandledRejections) window.addEventListener('unhandledrejection', this.onRejection);
-    document.addEventListener('visibilitychange', this.onVisibility);
-    window.addEventListener('pagehide', this.onPageHide);
-    if (this.pauseWhileOffline) window.addEventListener('online', this.onOnline);
+    if (this.captureGlobalErrors) host.addEventListener('error', this.onError as EventListener);
+    if (this.captureUnhandledRejections) host.addEventListener('unhandledrejection', this.onRejection as EventListener);
+    if (this.hasDocument) {
+      document.addEventListener('visibilitychange', this.onVisibility);
+      host.addEventListener('pagehide', this.onPageHide);
+    }
+    if (this.pauseWhileOffline) host.addEventListener('online', this.onOnline);
     this.interval = setInterval(() => { void this.flush(); }, boundedNumber(options.flushIntervalMs, 10, 60_000, 10_000));
   }
 
@@ -212,12 +219,12 @@ class LiteClient implements BrowserErrorLogLiteClient {
     if (this.destroyed) return;
     this.destroyed = true;
     if (this.interval) clearInterval(this.interval);
-    if (this.active) {
-      if (this.captureGlobalErrors) window.removeEventListener('error', this.onError);
-      if (this.captureUnhandledRejections) window.removeEventListener('unhandledrejection', this.onRejection);
-      document.removeEventListener('visibilitychange', this.onVisibility);
-      window.removeEventListener('pagehide', this.onPageHide);
-      if (this.pauseWhileOffline) window.removeEventListener('online', this.onOnline);
+    if (this.active && this.host) {
+      if (this.captureGlobalErrors) this.host.removeEventListener('error', this.onError as EventListener);
+      if (this.captureUnhandledRejections) this.host.removeEventListener('unhandledrejection', this.onRejection as EventListener);
+      if (this.hasDocument && typeof document !== 'undefined') document.removeEventListener('visibilitychange', this.onVisibility);
+      if (this.hasDocument) this.host.removeEventListener('pagehide', this.onPageHide);
+      if (this.pauseWhileOffline) this.host.removeEventListener('online', this.onOnline);
     }
     const active = this.activeBatch;
     const pending = active
@@ -269,7 +276,7 @@ class LiteClient implements BrowserErrorLogLiteClient {
 
   private readonly onError = (event: ErrorEvent): void => {
     try {
-      if (!(read(event, 'target') instanceof Window)) return;
+      if (!isGlobalErrorTarget(read(event, 'target'), this.host)) return;
       const filename = read(event, 'filename');
       const lineno = read(event, 'lineno');
       const colno = read(event, 'colno');
@@ -292,7 +299,7 @@ class LiteClient implements BrowserErrorLogLiteClient {
   };
 
   private readonly onVisibility = (): void => {
-    if (document.visibilityState === 'hidden') this.tryBeacon();
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') this.tryBeacon();
   };
 
   private readonly onPageHide = (): void => {
@@ -315,7 +322,7 @@ class LiteClient implements BrowserErrorLogLiteClient {
     name?: string; stack?: string; componentStack?: string; context?: unknown;
   } = {}): ErrorEventRecord {
     const sanitize = this.options.sanitizeUrl;
-    const userAgent = read(navigator, 'userAgent');
+    const userAgent = typeof navigator === 'undefined' ? undefined : read(navigator, 'userAgent');
     const eventContext = cleanContext(extra.context, sanitize);
     let resolved: unknown;
     try { resolved = this.options.getContext?.(); }
@@ -351,7 +358,7 @@ class LiteClient implements BrowserErrorLogLiteClient {
       ...(extra.name === undefined ? {} : { name: cleanText(extra.name, 100, sanitize) }),
       ...(this.captureStack && extra.stack !== undefined ? { stack: cleanText(extra.stack, 4096, sanitize) } : {}),
       ...(this.captureStack && extra.componentStack !== undefined ? { componentStack: cleanText(extra.componentStack, 2048, sanitize) } : {}),
-      page: cleanUrl(window.location.href, sanitize),
+      page: cleanUrl(currentHref(this.host), sanitize),
       runtime: RUNTIMES.has(this.options.runtime as Runtime) ? this.options.runtime! : 'browser',
       ...(typeof userAgent === 'string' ? { browser: cleanText(userAgent, 300, sanitize) } : {}),
       ...(context ? { context } : {}),
@@ -528,7 +535,7 @@ class LiteClient implements BrowserErrorLogLiteClient {
 
   private async send(batch: EventBatch, signal: AbortSignal, keepalive: boolean): Promise<void> {
     if (this.options.transport) { await this.options.transport(batch, { signal }); return; }
-    const response = await window.fetch(this.endpoint!, {
+    const response = await runtimeFetch(this.host!, this.endpoint!, {
       method: 'POST',
       headers: this.headers ? { ...this.headers, 'Content-Type': 'application/json' } : { 'Content-Type': 'application/json' },
       body: JSON.stringify(batch),
@@ -563,8 +570,9 @@ class LiteClient implements BrowserErrorLogLiteClient {
         (!this.queue.length && !(backupInFlight && this.activeBatch)) || this.isExplicitlyOffline()) return;
     try {
       const url = new URL(this.endpoint);
-      if (url.origin !== window.location.origin || url.search || url.hash || url.username || url.password) return;
-      if (typeof navigator.sendBeacon !== 'function') return;
+      const origin = currentOrigin(this.host);
+      if (!origin || url.origin !== origin || url.search || url.hash || url.username || url.password) return;
+      if (typeof navigator === 'undefined' || typeof navigator.sendBeacon !== 'function') return;
       const sendSnapshot = (events: ErrorEventRecord[], accepted: (batch: ErrorEventRecord[]) => void): boolean => {
         let index = 0;
         while (index < events.length) {

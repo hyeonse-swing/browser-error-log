@@ -117,9 +117,57 @@ export function captureFlag(value: unknown, fallback: boolean): boolean {
   return typeof value === 'boolean' ? value : fallback;
 }
 
+export interface RuntimeHost extends EventTarget {
+  location?: { href?: string; origin?: string };
+  fetch?: typeof fetch;
+}
+
+export function runtimeHost(): RuntimeHost | undefined {
+  if (typeof window !== 'undefined' && typeof document !== 'undefined') return window;
+  if (typeof window === 'undefined' && typeof document === 'undefined' && typeof self === 'object' && self !== null) {
+    const workerScope = read(globalThis, 'WorkerGlobalScope');
+    if (typeof workerScope === 'function' && self instanceof (workerScope as typeof Function)) return self;
+    if (typeof read(globalThis, 'Window') === 'function' || 'window' in self || 'document' in self) return undefined;
+    if (typeof read(self, 'addEventListener') === 'function' &&
+      typeof read(self, 'removeEventListener') === 'function' &&
+      typeof read(read(self, 'location'), 'href') === 'string') {
+      return self;
+    }
+  }
+  return undefined;
+}
+
+export function currentHref(host: RuntimeHost | undefined = runtimeHost()): string {
+  const href = read(read(host, 'location'), 'href');
+  return typeof href === 'string' ? href : '';
+}
+
+export function currentOrigin(host: RuntimeHost | undefined = runtimeHost()): string | undefined {
+  const origin = read(read(host, 'location'), 'origin');
+  if (typeof origin === 'string' && origin) return origin;
+  const href = currentHref(host);
+  if (!href) return undefined;
+  try { return new URL(href).origin; }
+  catch { return undefined; }
+}
+
+export function isGlobalErrorTarget(target: unknown, host: unknown): boolean {
+  if (target === host) return true;
+  const winCtor = read(globalThis, 'Window');
+  return typeof winCtor === 'function' && target instanceof (winCtor as typeof Function);
+}
+
+export function runtimeFetch(host: RuntimeHost, url: string, init: RequestInit): Promise<Response> {
+  const fetchFn = read(host, 'fetch');
+  if (typeof fetchFn === 'function') return Reflect.apply(fetchFn, host, [url, init]) as Promise<Response>;
+  return fetch(url, init);
+}
+
 export function absoluteUrl(url: string): string {
-  try { return new URL(url, window.location.href).href; }
-  catch { return url; }
+  try {
+    const base = currentHref();
+    return (base ? new URL(url, base) : new URL(url)).href;
+  } catch { return url; }
 }
 
 function parseHttpDate(value: string): number | undefined {
@@ -166,7 +214,8 @@ export function cleanUrl(input: unknown, sanitizeUrl?: (url: string) => string):
     if (typeof value !== 'string' || !value) throw new UrlSanitizationError('URL sanitizer returned no URL');
   }
   try {
-    const url = new URL(value, window.location.href);
+    const base = currentHref();
+    const url = base ? new URL(value, base) : new URL(value);
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return '[unsupported URL]';
     url.username = '';
     url.password = '';

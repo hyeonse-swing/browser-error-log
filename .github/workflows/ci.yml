@@ -37,10 +37,10 @@ jobs:
         run: |
           npm run check:package
           npm run check:micro
-      - name: Verify package compatibility (publint, attw, pnpm strict)
+      - name: Verify package compatibility (publint, attw, pnpm strict, webpack 5)
         run: |
           mkdir -p "$RUNNER_TEMP/compat-tools" "$RUNNER_TEMP/compat-tarballs"
-          npm install --prefix "$RUNNER_TEMP/compat-tools" --ignore-scripts --no-audit --no-fund publint @arethetypeswrong/cli pnpm@10
+          npm install --prefix "$RUNNER_TEMP/compat-tools" --ignore-scripts --no-audit --no-fund publint @arethetypeswrong/cli pnpm@10 webpack@5 webpack-cli
           npm pack --workspace @ihyeon/browser-error-log-protocol --workspace @ihyeon/browser-error-log --workspace @ihyeon/browser-error-log-react --pack-destination "$RUNNER_TEMP/compat-tarballs" --offline --ignore-scripts --no-audit --no-fund
           for tarball in "$RUNNER_TEMP/compat-tarballs"/*.tgz; do
             "$RUNNER_TEMP/compat-tools/node_modules/.bin/publint" --strict "$tarball"
@@ -175,6 +175,7 @@ jobs:
             rmSync(scratch, { recursive: true, force: true });
           }
           JS
+          WEBPACK_TOOLS_DIR="$RUNNER_TEMP/compat-tools" TARBALL_DIR="$RUNNER_TEMP/compat-tarballs" node scripts/verify-webpack.mjs
       - name: Start a disposable source-map collector
         env:
           MICRO_PROJECTS: sample-web

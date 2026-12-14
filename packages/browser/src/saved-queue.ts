@@ -33,7 +33,10 @@ export function createSavedQueue(options: PersistentQueueOptions, memoryLimit: n
   const maxEvents = clamp(options.maxEvents, 20, 1, memoryLimit);
   const maxAgeMs = clamp(options.maxAgeMs, day, 1000, 7 * day);
   let storage: Storage;
-  try { storage = window.localStorage; } catch { return undefined; }
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return undefined;
+    storage = window.localStorage;
+  } catch { return undefined; }
 
   function readQueue() {
     const choices: { key: string; bytes: number; entry: Entry }[] = [];
