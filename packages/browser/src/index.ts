@@ -5,11 +5,12 @@ import {
   MAX_BEACON_EVENTS, MAX_TIMER_DELAY_MS, RETRY_DELAYS_MS, RUNTIMES, SENSITIVE_KEY,
   ContextResolutionError, UrlSanitizationError, absoluteUrl, boundedNumber, byteLength,
   captureFlag, cleanContext as cleanContextShared, cleanText as cleanTextShared,
-  cleanUrl as cleanUrlShared, errorFields, isAbort, newId, now, read,
-  retryAfterMilliseconds, safeString, trim,
+  cleanUrl as cleanUrlShared, currentHref, currentOrigin, errorFields, isAbort,
+  isGlobalErrorTarget, newId, now, read, retryAfterMilliseconds, runtimeFetch, runtimeHost,
+  safeString, trim,
   type ActiveBatchState, type BrowserErrorLogClient, type BrowserErrorLogDeliveryStatus,
   type BrowserErrorLogDropReason, type BrowserErrorLogFlushResult, type CaptureExtra,
-  type TransportContext,
+  type RuntimeHost, type TransportContext,
 } from './shared.js';
 
 export type { Breadcrumb, ErrorEventRecord, EventBatch, EventReference } from '@ihyeon/browser-error-log-protocol';
@@ -145,7 +146,9 @@ function isReact18RenderReplay(stack: unknown): boolean {
 function isPageStart(filename: unknown, line: unknown, column: unknown): boolean {
   if (typeof filename !== 'string' || line !== 1 || column !== 1) return false;
   try {
-    const page = new URL(window.location.href);
+    const href = currentHref();
+    if (!href) return false;
+    const page = new URL(href);
     const source = new URL(filename);
     return source.origin === page.origin && source.pathname === page.pathname;
   } catch { return false; }
@@ -162,6 +165,8 @@ function eventFingerprint(event: ErrorEventRecord): string {
 }
 
 class Client implements BrowserErrorLogFlushClient {
+  private readonly host?: RuntimeHost;
+  private readonly hasDocument: boolean;
   private readonly active: boolean;
   private readonly endpoint?: string;
   private readonly options: BrowserErrorLogOptions;
@@ -219,7 +224,10 @@ class Client implements BrowserErrorLogFlushClient {
   constructor(options: BrowserErrorLogOptions) {
     options = { ...options };
     this.options = options;
-    this.active = options.enabled !== false && typeof window !== 'undefined' && typeof document !== 'undefined';
+    const host = runtimeHost();
+    this.host = host;
+    this.hasDocument = typeof document !== 'undefined';
+    this.active = options.enabled !== false && host !== undefined;
     const preset = options.preset ?? 'standard';
     if (preset !== 'minimal' && preset !== 'standard' && preset !== 'detailed') throw new Error('preset must be minimal, standard, or detailed');
     const minimal = preset === 'minimal';
@@ -227,12 +235,12 @@ class Client implements BrowserErrorLogFlushClient {
     const automaticNetworkAllowed = !options.transport || Boolean(options.endpoint);
     this.networkCaptureEnabled = captureFlag(options.captureNetwork, !minimal) && automaticNetworkAllowed;
     this.networkBreadcrumbCaptureEnabled = captureFlag(options.captureNetworkBreadcrumbs, detailed) && automaticNetworkAllowed;
-    this.navigationCaptureEnabled = captureFlag(options.captureNavigation, detailed);
+    this.navigationCaptureEnabled = captureFlag(options.captureNavigation, detailed) && this.hasDocument;
     this.captureErrorCause = captureFlag(options.captureErrorCause, detailed);
     this.captureStack = captureFlag(options.captureStack, !minimal);
     this.captureGlobalErrors = captureFlag(options.captureGlobalErrors, !minimal);
     this.captureUnhandledRejections = captureFlag(options.captureUnhandledRejections, !minimal);
-    this.resourceCaptureEnabled = captureFlag(options.captureResourceErrors, detailed);
+    this.resourceCaptureEnabled = captureFlag(options.captureResourceErrors, detailed) && this.hasDocument;
     this.consoleCaptureEnabled = captureFlag(options.captureConsole, detailed);
     this.pauseWhileOffline = options.pauseWhileOffline === true || options.persistentQueue !== undefined;
     this.maxQueueSize = boundedNumber(options.maxQueueSize, 1, 100, 50);
@@ -248,7 +256,7 @@ class Client implements BrowserErrorLogFlushClient {
     this.transportTimeoutMs = boundedNumber(options.transportTimeoutMs, 250, 60_000, 5_000);
     this.deliveryStatusLimit = boundedNumber(options.deliveryStatusLimit, 0, 100, 0);
     if (this.deliveryStatusLimit > 0) this.deliveryStatuses = new Map();
-    if (!this.active) return;
+    if (!this.active || !host) return;
     if (typeof options.project !== 'string' || !options.project.slice(0, 80).trim()) throw new Error('project is required');
     if (!options.transport && !options.endpoint) throw new Error('endpoint or transport is required');
     this.endpoint = options.endpoint ? this.absoluteUrl(options.endpoint) : undefined;
@@ -261,13 +269,15 @@ class Client implements BrowserErrorLogFlushClient {
         this.admitDeliveryStatus(event.eventId);
       }
     }
-    if (this.captureGlobalErrors) window.addEventListener('error', this.onError);
-    if (this.resourceCaptureEnabled) window.addEventListener('error', this.onResourceError, true);
-    if (this.captureUnhandledRejections) window.addEventListener('unhandledrejection', this.onRejection);
-    document.addEventListener('visibilitychange', this.onVisibility);
-    window.addEventListener('pagehide', this.onPageHide);
-    if (this.pauseWhileOffline) window.addEventListener('online', this.onOnline);
-    if (this.networkCaptureEnabled || this.networkBreadcrumbCaptureEnabled) addNetworkClient(this);
+    if (this.captureGlobalErrors) host.addEventListener('error', this.onError as EventListener);
+    if (this.resourceCaptureEnabled) host.addEventListener('error', this.onResourceError, true);
+    if (this.captureUnhandledRejections) host.addEventListener('unhandledrejection', this.onRejection as EventListener);
+    if (this.hasDocument) {
+      document.addEventListener('visibilitychange', this.onVisibility);
+      host.addEventListener('pagehide', this.onPageHide);
+    }
+    if (this.pauseWhileOffline) host.addEventListener('online', this.onOnline);
+    if (this.networkCaptureEnabled || this.networkBreadcrumbCaptureEnabled) addNetworkClient(this, host);
     if (this.consoleCaptureEnabled) addConsoleClient(this);
     if (this.navigationCaptureEnabled) addNavigationClient(this);
     this.interval = setInterval(() => { void this.flush(); }, boundedNumber(options.flushIntervalMs, 10, 60_000, 10_000));
@@ -463,13 +473,13 @@ class Client implements BrowserErrorLogFlushClient {
     this.destroyed = true;
     collectorClients.delete(this);
     if (this.interval) clearInterval(this.interval);
-    if (this.active) {
-      if (this.captureGlobalErrors) window.removeEventListener('error', this.onError);
-      if (this.resourceCaptureEnabled) window.removeEventListener('error', this.onResourceError, true);
-      if (this.captureUnhandledRejections) window.removeEventListener('unhandledrejection', this.onRejection);
-      document.removeEventListener('visibilitychange', this.onVisibility);
-      window.removeEventListener('pagehide', this.onPageHide);
-      if (this.pauseWhileOffline) window.removeEventListener('online', this.onOnline);
+    if (this.active && this.host) {
+      if (this.captureGlobalErrors) this.host.removeEventListener('error', this.onError as EventListener);
+      if (this.resourceCaptureEnabled) this.host.removeEventListener('error', this.onResourceError, true);
+      if (this.captureUnhandledRejections) this.host.removeEventListener('unhandledrejection', this.onRejection as EventListener);
+      if (this.hasDocument && typeof document !== 'undefined') document.removeEventListener('visibilitychange', this.onVisibility);
+      if (this.hasDocument) this.host.removeEventListener('pagehide', this.onPageHide);
+      if (this.pauseWhileOffline) this.host.removeEventListener('online', this.onOnline);
       if (this.networkCaptureEnabled || this.networkBreadcrumbCaptureEnabled) removeNetworkClient(this);
       if (this.consoleCaptureEnabled) removeConsoleClient(this);
       if (this.navigationCaptureEnabled) removeNavigationClient(this);
@@ -536,7 +546,7 @@ class Client implements BrowserErrorLogFlushClient {
   private readonly onError = (event: ErrorEvent): void => {
     try {
       // Browsers can expose a Window proxy as the target; only global errors belong here.
-      if (!(read(event, 'target') instanceof Window)) return;
+      if (!isGlobalErrorTarget(read(event, 'target'), this.host)) return;
       // React 18 rethrows the original render error after its debugger replay.
       // Inspect this listener's stack without reading the application's Error.stack.
       if (event.isTrusted && isReact18RenderReplay(read(new Error(), 'stack'))) {
@@ -605,7 +615,7 @@ class Client implements BrowserErrorLogFlushClient {
       }
       if (typeof rawUrl !== 'string' || !rawUrl.trim()) return;
       let source: URL;
-      try { source = new URL(rawUrl, window.location.href); }
+      try { source = new URL(rawUrl, currentHref(this.host) || undefined); }
       catch { return; }
       if (source.protocol !== 'http:' && source.protocol !== 'https:') return;
       if (this.isCollectorUrl(source.href)) return;
@@ -630,7 +640,7 @@ class Client implements BrowserErrorLogFlushClient {
   };
 
   private readonly onVisibility = (): void => {
-    if (document.visibilityState === 'hidden') this.tryBeacon();
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') this.tryBeacon();
   };
 
   private readonly onPageHide = (): void => {
@@ -656,8 +666,9 @@ class Client implements BrowserErrorLogFlushClient {
   isCollectorUrl(url: string): boolean {
     if (!this.endpoint) return false;
     try {
-      const request = new URL(url, window.location.href);
-      const collector = new URL(this.endpoint, window.location.href);
+      const base = currentHref(this.host) || undefined;
+      const request = new URL(url, base);
+      const collector = new URL(this.endpoint, base);
       return request.origin === collector.origin && request.pathname === collector.pathname;
     } catch { return url === this.endpoint; }
   }
@@ -691,13 +702,15 @@ class Client implements BrowserErrorLogFlushClient {
   private observedStackUrls(): Map<string, boolean> {
     // Other resources can rule out ambiguous URL tails, but only scripts attest a frame.
     const urls = new Map<string, boolean>();
-    try {
-      const scripts = document.scripts;
-      for (let index = 0; index < Math.min(scripts.length, 256); index++) {
-        const url = scripts[index]?.src;
-        if (url && url.length <= 4096) urls.set(url, true);
-      }
-    } catch { /* unavailable DOM */ }
+    if (typeof document !== 'undefined') {
+      try {
+        const scripts = document.scripts;
+        for (let index = 0; index < Math.min(scripts.length, 256); index++) {
+          const url = scripts[index]?.src;
+          if (url && url.length <= 4096) urls.set(url, true);
+        }
+      } catch { /* unavailable DOM */ }
+    }
     try {
       const resources = performance.getEntriesByType('resource');
       for (let index = 0; index < Math.min(resources.length, 256); index++) {
@@ -907,7 +920,7 @@ class Client implements BrowserErrorLogFlushClient {
     name?: string; stack?: string; componentStack?: string;
     context?: unknown; network?: unknown;
   } = {}): ErrorEventRecord {
-    const userAgent = read(navigator, 'userAgent');
+    const userAgent = typeof navigator === 'undefined' ? undefined : read(navigator, 'userAgent');
     const eventContext = this.cleanContext(extra.context);
     let resolved: unknown;
     try { resolved = this.options.getContext?.(); }
@@ -944,7 +957,7 @@ class Client implements BrowserErrorLogFlushClient {
       ...(extra.name === undefined ? {} : { name: this.cleanText(extra.name, 100) }),
       ...(this.captureStack && extra.stack !== undefined ? { stack: this.cleanStackText(extra.stack, 4096) } : {}),
       ...(this.captureStack && extra.componentStack !== undefined ? { componentStack: this.cleanStackText(extra.componentStack, 2048) } : {}),
-      page: this.cleanUrl(window.location.href),
+      page: this.cleanUrl(currentHref(this.host)),
       runtime: RUNTIMES.has(this.options.runtime as Runtime) ? this.options.runtime! : 'browser',
       ...(typeof userAgent === 'string' ? { browser: this.cleanText(userAgent, 300) } : {}),
       ...(context ? { context } : {}),
@@ -1215,7 +1228,7 @@ class Client implements BrowserErrorLogFlushClient {
 
   private async send(batch: EventBatch, signal: AbortSignal, keepalive: boolean): Promise<void> {
     if (this.options.transport) { await this.options.transport(batch, { signal }); return; }
-    const response = await window.fetch(this.endpoint!, {
+    const response = await runtimeFetch(this.host!, this.endpoint!, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(batch),
@@ -1250,8 +1263,9 @@ class Client implements BrowserErrorLogFlushClient {
         (!this.queue.length && !(backupInFlight && this.activeBatch)) || this.isExplicitlyOffline()) return;
     try {
       const url = new URL(this.endpoint);
-      if (url.origin !== window.location.origin || url.search || url.hash || url.username || url.password) return;
-      if (typeof navigator.sendBeacon !== 'function') return;
+      const origin = currentOrigin(this.host);
+      if (!origin || url.origin !== origin || url.search || url.hash || url.username || url.password) return;
+      if (typeof navigator === 'undefined' || typeof navigator.sendBeacon !== 'function') return;
       const sendSnapshot = (events: ErrorEventRecord[], accepted: (batch: ErrorEventRecord[]) => void): boolean => {
         let index = 0;
         while (index < events.length) {
@@ -1339,6 +1353,7 @@ function inheritedHistoryDescriptor(historyObject: History, key: 'pushState' | '
 }
 
 function installNavigation(): Instrumentation | undefined {
+  if (typeof window === 'undefined') return undefined;
   let historyObject: History;
   let lastHref: string;
   let originalPush: History['pushState'];
@@ -1425,8 +1440,8 @@ function installNavigation(): Instrumentation | undefined {
   } };
 }
 
-function addNetworkClient(client: Client): void {
-  if (!networkInstrumentation) networkInstrumentation = installNetwork();
+function addNetworkClient(client: Client, host: RuntimeHost): void {
+  if (!networkInstrumentation) networkInstrumentation = installNetwork(host);
   networkInstrumentation.clients.add(client);
 }
 
@@ -1457,12 +1472,12 @@ function describeFetch(input: RequestInfo | URL, init?: RequestInit): { url: str
   };
 }
 
-function installNetwork(): Instrumentation {
+function installNetwork(host: RuntimeHost): Instrumentation {
   const clients = new Set<Client>();
-  const originalFetch = window.fetch;
+  const originalFetch = host.fetch;
   let wrappedFetch: typeof fetch | undefined;
   if (typeof originalFetch === 'function') {
-    wrappedFetch = function (this: typeof window, ...args: Parameters<typeof fetch>): ReturnType<typeof fetch> {
+    wrappedFetch = function (this: unknown, ...args: Parameters<typeof fetch>): ReturnType<typeof fetch> {
       if (!clients.size) return Reflect.apply(originalFetch, this, args);
       const requestClients = [...clients];
       const started = now();
@@ -1498,7 +1513,8 @@ function installNetwork(): Instrumentation {
         },
       );
     };
-    window.fetch = wrappedFetch;
+    try { host.fetch = wrappedFetch; }
+    catch { wrappedFetch = undefined; }
   }
 
   const prototype = typeof XMLHttpRequest === 'undefined' ? undefined : XMLHttpRequest.prototype;
@@ -1578,7 +1594,7 @@ function installNetwork(): Instrumentation {
   return {
     clients,
     cleanup() {
-      if (wrappedFetch && window.fetch === wrappedFetch) window.fetch = originalFetch;
+      if (wrappedFetch && host.fetch === wrappedFetch) host.fetch = originalFetch;
       if (prototype && wrappedOpen && prototype.open === wrappedOpen) prototype.open = originalOpen!;
       if (prototype && wrappedSend && prototype.send === wrappedSend) prototype.send = originalSend!;
     },
