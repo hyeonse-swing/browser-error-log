@@ -1,6 +1,6 @@
 {
   "name": "@ihyeon/browser-error-log",
-  "version": "0.2.43",
+  "version": "0.2.44",
   "description": "A small, framework-independent browser error SDK for a collector you control.",
   "keywords": [
     "browser",
@@ -52,7 +52,7 @@
     "node": ">=18.0.0"
   },
   "dependencies": {
-    "@ihyeon/browser-error-log-protocol": "0.2.43"
+    "@ihyeon/browser-error-log-protocol": "0.2.44"
   },
   "files": [
     "dist",
