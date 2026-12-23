@@ -140,7 +140,7 @@ describe('private release source maps', () => {
 
   it('never renders sourceRoot, absolute host paths or source contents', async () => {
     const map = {
-      version: 3, file: 'app.js', sources: ['webpack://private/Users/alice/src/errors/fault.ts'],
+      version: 3, file: 'app.js', sources: ['webpack://private/workspace/source-fixture/src/errors/fault.ts'],
       sourceRoot: 'https://user:secret@private.example.test/source/',
       sourcesContent: ['private token body'], names: ['secretName'], mappings: 'AAAA',
     };
@@ -148,7 +148,7 @@ describe('private release source maps', () => {
     expect(entry.trace.sourcesContent).toBeUndefined();
     expect(entry.trace.sourceRoot).toBeUndefined();
     expect(entry.trace.sources).toEqual(['src/errors/fault.ts']);
-    expect(JSON.stringify(entry.trace)).not.toMatch(/alice|secret|private token body|secretName/);
+    expect(JSON.stringify(entry.trace)).not.toMatch(/source-fixture|secret|private token body|secretName/);
     expect(resolveStack(event(`at fn (${assetUrl}:1:1)`), registerSourceMap(emptySourceMaps(), entry))[0].original).toEqual({
       source: 'src/errors/fault.ts', line: 1, column: 1,
     });
@@ -169,14 +169,14 @@ describe('private release source maps', () => {
       expect(frame.original).toBeUndefined();
     }
     for (const source of [
-      'https://user:secret@private.example.test/Users/alice/src/cart.ts',
-      'file:///Users/alice/src/cart.ts',
+      'https://user:secret@private.example.test/workspace/source-fixture/src/cart.ts',
+      'file:///workspace/source-fixture/src/cart.ts',
       'webpack://private/./src/cart.ts',
       String.raw`\\corp\private\src\cart.ts`,
     ]) {
       const entry = await prepared('A', { version: 3, sourceRoot: 'build/', sources: [source], names: [], mappings: 'AAAA' });
       expect(entry.trace.sources).toEqual(['src/cart.ts']);
-      expect(JSON.stringify(entry.trace)).not.toMatch(/alice|secret|private|corp|build/);
+      expect(JSON.stringify(entry.trace)).not.toMatch(/source-fixture|secret|private|corp|build/);
     }
   });
 
