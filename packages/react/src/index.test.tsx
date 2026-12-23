@@ -234,3 +234,37 @@ it('works with a @ihyeon/browser-error-log/lite client including reference and r
     client.destroy();
   }
 });
+
+it.each([['full', init], ['lite', initLite]] as const)(
+  'keeps React stack fields removed by beforeSend with the %s client',
+  async (_entry, start) => {
+    const transport = vi.fn((batch: EventBatch) => JSON.parse(JSON.stringify(batch)) as EventBatch);
+    const beforeSend = vi.fn((event: EventBatch['events'][number]) => {
+      expect(event.componentStack).toContain('Child');
+      delete event.stack;
+      delete event.componentStack;
+    });
+    const client = start({ project: 'test', transport: batch => { transport(batch); }, beforeSend });
+    const node = document.createElement('div');
+    const root = createRoot(node);
+    const onCapture = vi.fn();
+    function Child(): never { throw new Error('synthetic render failure'); }
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await act(async () => {
+        root.render(<ErrorBoundary client={client} onCapture={onCapture} useDefaultFallback><Child /></ErrorBoundary>);
+      });
+      await client.flush();
+
+      expect(beforeSend).toHaveBeenCalledTimes(1);
+      expect(transport).toHaveBeenCalledTimes(1);
+      const event = transport.mock.results[0]!.value.events[0];
+      expect(event.eventId).toBe(onCapture.mock.calls[0][0].eventId);
+      expect(event).not.toHaveProperty('stack');
+      expect(event).not.toHaveProperty('componentStack');
+    } finally {
+      await act(async () => { root.unmount(); });
+      client.destroy();
+    }
+  },
+);

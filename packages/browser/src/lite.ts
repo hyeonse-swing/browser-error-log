@@ -96,7 +96,6 @@ class LiteClient implements BrowserErrorLogLiteClient {
   private flushing?: Promise<void>;
   private flushResult?: Promise<BrowserErrorLogFlushResult>;
   private flushCounts?: BrowserErrorLogFlushResult;
-  private onlineFlushRequested = false;
   private sequence = 0;
   private retryNotBefore = 0;
   private activeBatch?: ActiveBatchState;
@@ -192,15 +191,17 @@ class LiteClient implements BrowserErrorLogLiteClient {
     this.flushCounts = counts;
     let startDrain!: (result: Promise<void>) => void;
     const drainResult = new Promise<void>(resolve => { startDrain = resolve; });
-    this.flushing = drainResult.finally(() => {
-      this.flushCounts = undefined;
-      this.flushing = undefined;
-      this.flushResult = undefined;
-      if (this.onlineFlushRequested) {
-        this.onlineFlushRequested = false;
-        if (!this.destroyed && this.queue.length && !this.isExplicitlyOffline()) void this.flush();
+    this.flushing = (async () => {
+      try {
+        await drainResult;
+        // Captures and connectivity changes can occur after drain has returned.
+        while (!this.destroyed && this.queue.length && !this.isExplicitlyOffline()) await this.drain();
+      } finally {
+        this.flushCounts = undefined;
+        this.flushing = undefined;
+        this.flushResult = undefined;
       }
-    });
+    })();
     this.flushResult = this.flushing.then(() => Object.freeze({ ...counts }));
     startDrain(this.drain());
     return this.flushing;
@@ -308,8 +309,7 @@ class LiteClient implements BrowserErrorLogLiteClient {
 
   private readonly onOnline = (): void => {
     if (!this.active || this.destroyed || !this.queue.length || this.isExplicitlyOffline()) return;
-    if (this.flushing) this.onlineFlushRequested = true;
-    else void this.flush();
+    void this.flush();
   };
 
   private isExplicitlyOffline(): boolean {
@@ -380,7 +380,7 @@ class LiteClient implements BrowserErrorLogLiteClient {
       message: cleanText(read(candidate, 'message') ?? base.message, 1024, sanitize),
       ...(name === undefined ? { name: base.name } : { name: cleanText(name, 100, sanitize) }),
       ...(this.captureStack ? (stack === undefined ? { stack: undefined } : { stack: cleanText(stack, 4096, sanitize) }) : {}),
-      ...(this.captureStack ? (componentStack === undefined ? { componentStack: base.componentStack } : { componentStack: cleanText(componentStack, 2048, sanitize) }) : {}),
+      ...(this.captureStack ? { componentStack: componentStack === undefined ? undefined : cleanText(componentStack, 2048, sanitize) } : {}),
       page: cleanUrl(read(candidate, 'page') ?? base.page, sanitize),
       runtime: RUNTIMES.has(runtime as Runtime) ? runtime as Runtime : base.runtime,
       ...(browser === undefined ? { browser: base.browser } : { browser: cleanText(browser, 300, sanitize) }),

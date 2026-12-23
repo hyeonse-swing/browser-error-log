@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { init, type BrowserErrorLogClient, type BrowserErrorLogFlushClient, type BrowserErrorLogOptions } from './index';
+import { init as initLite } from './lite';
 
 const clients: BrowserErrorLogClient[] = [];
 
@@ -18,6 +19,24 @@ afterEach(() => {
 });
 
 describe('flushWithResult', () => {
+  it.each([['full', init], ['lite', initLite]] as const)(
+    'sends an event admitted while the %s client is finishing an empty flush',
+    async (_entry, start) => {
+      const transport = vi.fn();
+      const instance = start({ project: 'web', transport, flushIntervalMs: 60_000 });
+      clients.push(instance);
+
+      const first = instance.flushWithResult();
+      const eventId = instance.captureException('captured after empty flush started');
+      const second = instance.flushWithResult();
+
+      expect(second).toBe(first);
+      expect(await second).toEqual({ accepted: 1, dropped: 0, pending: 0, beaconQueued: 0 });
+      expect(transport).toHaveBeenCalledTimes(1);
+      expect(transport.mock.calls[0][0].events[0].eventId).toBe(eventId);
+    },
+  );
+
   it('counts an accepted and a rejected event only in their own flush', async () => {
     const instance = client({ maxBatchSize: 1, transport: batch => {
       if (batch.events[0]?.message === 'reject') throw { status: 400 };
