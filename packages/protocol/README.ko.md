@@ -64,3 +64,5 @@ function makeBatch(events: ErrorEventRecord[]): EventBatch {
 프로토콜 단독 설치 크기를 작게 유지하기 위해 이 패키지는 간결한 `ai/llms.txt`와 `ai/manifest.json` 안내 파일만 포함합니다. 전체 휴대 스킬(`skills/browser-error-log/`, `references/collector.md` 포함)은 `@ihyeon/browser-error-log` 패키지와 [GitHub 저장소](https://github.com/hyeonse-swing/browser-error-log/tree/main/skills/browser-error-log)에서 확인할 수 있습니다. 실제 API는 설치된 타입 선언에서 확인합니다.
 
 [0.2.13 프리셋 성능 보고서](https://github.com/hyeonse-swing/browser-error-log/blob/main/docs/preset-performance-2026-11-17.ko.md)와 [벤치마크 원시 데이터](https://github.com/hyeonse-swing/browser-error-log/tree/main/docs/benchmarks/2026-11-17-presets)는 npm tarball 대신 GitHub 저장소에 보관합니다. 문서 제공으로 에이전트나 모델 호출이 자동 실행되지는 않습니다.
+
+v1 이벤트를 검증한 뒤 저장 전 `redactEventRecord(event)`를 호출합니다. 두 번째 인자에 `true`를 넘기면 URL과 문구를 정제한 공유용 사본을 얻습니다. 이벤트 참조와 생성된 소스 위치는 유지합니다. 프로젝트, 릴리스, 환경과 이벤트 식별자는 운영용 값으로 설정하세요. 자동 정제는 알려진 형식을 처리합니다.

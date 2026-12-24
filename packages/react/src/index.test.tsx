@@ -9,6 +9,17 @@ import { ErrorBoundary } from './index';
 
 afterEach(() => { vi.restoreAllMocks(); });
 
+it.each([true, false])('applies component stack privacy to custom clients with capture %s', captureComponentStack => {
+  const captureException = vi.fn();
+  const client = { captureException, flush: async () => {}, destroy: () => {}, getStats: () => ({ queued: 0, sent: 0, dropped: 0 }) };
+  const boundary = new ErrorBoundary({ client, captureComponentStack, children: null });
+  const error = new Error('Synthetic render failure');
+  boundary.componentDidCatch(error, { componentStack: 'at Example (file:///Users/example-owner/private.tsx:4:2)' });
+  expect(captureException).toHaveBeenCalledWith(error, captureComponentStack
+    ? { type: 'react', componentStack: 'at Example ([LOCAL_PATH])' }
+    : { type: 'react' });
+});
+
 it.each([0, 1])('provides recovery with sample rate %s and falls back to manual copying', async sampleRate => {
   const client = init({ project: 'support', sampleRate, transport() {} });
   const descriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard');

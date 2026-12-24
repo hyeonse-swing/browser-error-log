@@ -1,4 +1,4 @@
-import { isEventRecord, type ErrorEventRecord } from '@ihyeon/browser-error-log-protocol';
+import { isEventRecord, redactEventRecord, type ErrorEventRecord } from '@ihyeon/browser-error-log-protocol';
 
 export interface PersistentQueueOptions {
   /** Stable application or custom-transport key, scoped further by project, environment and endpoint. */
@@ -19,7 +19,8 @@ function clamp(value: number | undefined, fallback: number, min: number, max: nu
 }
 
 export function createSavedQueue(options: PersistentQueueOptions, memoryLimit: number,
-  project: string, environment: string, endpoint: string | undefined, customTransport: boolean) {
+  project: string, environment: string, endpoint: string | undefined, customTransport: boolean,
+  applyPolicy: (event: ErrorEventRecord) => ErrorEventRecord = redactEventRecord) {
   if (typeof options.key !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(options.key)) {
     throw new Error('persistentQueue.key must contain 1–64 letters, digits, hyphens or underscores');
   }
@@ -38,7 +39,7 @@ export function createSavedQueue(options: PersistentQueueOptions, memoryLimit: n
     storage = window.localStorage;
   } catch { return undefined; }
 
-  function readQueue() {
+  function readQueue(rewrite = false) {
     const choices: { key: string; bytes: number; entry: Entry }[] = [];
     const keys = [];
     const now = Date.now();
@@ -57,8 +58,21 @@ export function createSavedQueue(options: PersistentQueueOptions, memoryLimit: n
         if (entry && Number.isFinite(entry.savedAt) && entry.savedAt >= 0 && now - entry.savedAt < maxAgeMs &&
           isEventRecord(entry.event) && entry.event.project === project && entry.event.environment === environment &&
           key === prefix + entry.event.eventId) {
-          choices.push({ key, bytes, entry });
-          continue;
+          if (!rewrite) {
+            choices.push({ key, bytes, entry });
+            continue;
+          }
+          const sanitized = { savedAt: entry.savedAt, event: applyPolicy(entry.event) };
+          const safeRaw = JSON.stringify(sanitized);
+          const safeBytes = (safeRaw.length + key.length) * 2;
+          if (safeBytes <= maxStorageBytes) {
+            if (safeRaw !== raw) {
+              try { storage.setItem(key, safeRaw); }
+              catch { storage.removeItem(key); }
+            }
+            choices.push({ key, bytes: safeBytes, entry: sanitized });
+            continue;
+          }
         }
       } catch { /* skip unreadable browser storage */ }
       storage.removeItem(key);
@@ -80,11 +94,11 @@ export function createSavedQueue(options: PersistentQueueOptions, memoryLimit: n
 
   return {
     restore(): ErrorEventRecord[] {
-      try { return readQueue(); } catch { return []; }
+      try { return readQueue(true); } catch { return []; }
     },
     save(event: ErrorEventRecord) {
       const key = prefix + event.eventId;
-      const raw = JSON.stringify({ savedAt: Date.now(), event });
+      const raw = JSON.stringify({ savedAt: Date.now(), event: applyPolicy(event) });
       if ((key.length + raw.length) * 2 > maxStorageBytes) return;
       try {
         readQueue();

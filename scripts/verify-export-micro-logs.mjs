@@ -77,9 +77,33 @@ test('SQLite auto export is read-only, ordered, bounded, and accepted by the vie
   const imported = parseHistoryJson(output);
   assert.equal(imported.truncated, true);
   assert.equal(imported.events.length, 3);
-  assert.deepEqual(imported.events.find(item => item.project === 'z-project').breadcrumbs, trail);
+  assert.deepEqual(imported.events.find(item => item.project === 'z-project').breadcrumbs,
+    [{ occurredAt: trail[0].occurredAt, category: trail[0].category, message: trail[0].message }]);
   assert.equal(imported.events.find(item => item.project === 'z-project').type, 'resource');
   assert.equal(digest(await readFile(source)), before);
+});
+
+test('redacts old event fields by default and supports opt-in sanitized details', async () => {
+  const directory = await folder();
+  const raw = event('private-legacy', {
+    page: '/orders/legacy-order?token=private-query#fingerprint-fragment',
+    message: 'Please call 010-5555-1199',
+    context: { detail: 'example note', customerId: 'private-customer' },
+    browser: 'Detailed example UA',
+  });
+  const log = join(directory, 'events.jsonl');
+  await writeFile(log, `${JSON.stringify(raw)}\n`);
+  const plain = join(directory, 'sanitized.json');
+  const detailed = join(directory, 'detailed.json');
+  success(run(directory, plain));
+  success(run(directory, detailed, '--include-diagnostics'));
+  const defaultText = await readFile(plain, 'utf8');
+  const detailedText = await readFile(detailed, 'utf8');
+  assert.doesNotMatch(defaultText, /legacy-order|private-query|fingerprint-fragment|5555-1199|private-customer|example note|Detailed example UA/);
+  assert.doesNotMatch(detailedText, /legacy-order|private-query|fingerprint-fragment|5555-1199|private-customer/);
+  assert.match(detailedText, /example note/);
+  assert.equal(parseHistoryJson(defaultText).events[0].eventId, raw.eventId);
+  assert.equal(JSON.parse((await readFile(log, 'utf8')).trim()).page, raw.page);
 });
 
 test('legacy JSONL order and duplicate handling survive auto and explicit mode; mixed stores require a choice', async () => {
@@ -185,8 +209,8 @@ test('SQLite export keeps the newest 10,000 rows and rejects output beyond 10 Mi
   const largeDirectory = await folder();
   const largeDb = database(largeDirectory);
   largeDb.exec('BEGIN');
-  for (let index = 0; index < 170; index++) {
-    insert(largeDb, event(`large-${index}`, { context: { detail: 'x'.repeat(64 * 1024) } }));
+  for (let index = 0; index < 1500; index++) {
+    insert(largeDb, event(`large-${index}`, { message: '한'.repeat(1024), page: '/home', release: 'v'.repeat(4000) }));
   }
   largeDb.exec('COMMIT');
   largeDb.close();

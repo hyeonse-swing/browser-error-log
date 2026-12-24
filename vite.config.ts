@@ -13,6 +13,11 @@ function collectorTarget(value: string | undefined): string | undefined {
   return url.origin;
 }
 
+const archivePolicy = [
+  "default-src 'none'", "script-src 'self'", "style-src 'self'", "img-src 'self' data:",
+  "font-src 'self'", "connect-src 'self'", "base-uri 'none'", "object-src 'none'", "form-action 'none'",
+].join('; ');
+
 const externalCollector = collectorTarget(process.env.ERROR_LOG_COLLECTOR_URL);
 
 export default defineConfig(({ mode }) => ({
@@ -23,7 +28,12 @@ export default defineConfig(({ mode }) => ({
     '@ihyeon/browser-error-log': fileURLToPath(new URL('./packages/browser/src/index.ts', import.meta.url)),
     '@ihyeon/browser-error-log-react': fileURLToPath(new URL('./packages/react/src/index.tsx', import.meta.url)),
   } },
-  plugins: mode === 'archive' ? [] : [localCollector(Boolean(externalCollector))],
+  plugins: mode === 'archive' ? [{
+    name: 'archive-viewer-csp',
+    transformIndexHtml: () => [{
+      tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: archivePolicy }, injectTo: 'head-prepend',
+    }],
+  }] : [localCollector(Boolean(externalCollector))],
   server: { port: 4317, strictPort: true, ...(externalCollector ? { proxy: { '/api': { target: externalCollector, changeOrigin: true } } } : {}) },
   preview: { port: 4317, strictPort: true },
   build: {

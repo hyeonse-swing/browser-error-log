@@ -96,3 +96,5 @@ SSR 프레임워크에서는 클라이언트 진입점을 사용하세요. 서�
 이 패키지는 스킬 파일 중복 배포를 줄이기 위해 간결한 `ai/llms.txt`와 `ai/manifest.json` 안내 파일만 포함합니다. 전체 휴대 스킬(`ai/skills/browser-error-log/`)과 `ai/docs/ai.md`는 직접 의존성인 `@ihyeon/browser-error-log` 안에 함께 설치됩니다(`node_modules/@ihyeon/browser-error-log/ai/skills/browser-error-log`를 프로젝트의 `.agents/skills/`로 복사). 실제 API는 설치된 타입 선언에서 확인합니다.
 
 [0.2.13 프리셋 성능 보고서](https://github.com/hyeonse-swing/browser-error-log/blob/main/docs/preset-performance-2026-11-17.ko.md)와 [벤치마크 원시 데이터](https://github.com/hyeonse-swing/browser-error-log/tree/main/docs/benchmarks/2026-11-17-presets)는 npm tarball 대신 GitHub 저장소에 보관합니다. 문서 제공으로 에이전트나 모델 호출이 자동 실행되지는 않습니다.
+
+어댑터는 React 컴포넌트 스택을 SDK로 넘기기 전에 로컬 PC의 파일 경로를 가립니다. `ErrorBoundary`에 `captureComponentStack={false}`를 설정하면 컴포넌트 스택을 생략합니다. 브라우저 SDK의 수집 옵션도 React 오류에 적용됩니다.

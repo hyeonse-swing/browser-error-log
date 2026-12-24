@@ -182,9 +182,11 @@ test('finds an older exact event from a copied reference across projects', async
   await page.getByRole('button', { name: 'Copy reference' }).click();
   expect(await page.evaluate(() => window.copiedText[0])).toBe(JSON.stringify(captured.reference));
   await page.getByRole('button', { name: 'Copy JSON' }).click();
-  expect(JSON.parse(await page.evaluate(() => window.copiedText[1]))).toMatchObject({
+  const copiedEvent = JSON.parse(await page.evaluate(() => window.copiedText[1]));
+  expect(copiedEvent).toMatchObject({
     project: 'browser-test', eventId: captured.reference.eventId, message: 'Original project error',
   });
+  expect(copiedEvent).not.toHaveProperty('browser');
   await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', {
     configurable: true, value: { writeText: async () => { throw new Error('Clipboard denied'); } },
   }));
@@ -596,9 +598,9 @@ test('filters and sanitizes breadcrumbs at creation without changing error deliv
   const wire = collectorBodies[0].events[0];
   expect(wire.breadcrumbs).toHaveLength(2);
   expect(wire.breadcrumbs[0]).toMatchObject({ category: 'manual', message: 'Checkout confirmed',
-    data: { amount: 1, route: '/checkout', email: '[REDACTED_EMAIL]', note: 'Bearer [REDACTED]' } });
+    data: { amount: 1, route: '/checkout', note: 'Bearer [REDACTED]' } });
   expect(Object.keys(wire.breadcrumbs[0]).sort()).toEqual(['category', 'data', 'message', 'occurredAt']);
-  expect(Object.keys(wire.breadcrumbs[0].data).sort()).toEqual(['amount', 'email', 'note', 'route']);
+  expect(Object.keys(wire.breadcrumbs[0].data).sort()).toEqual(['amount', 'note', 'route']);
   expect(wire.breadcrumbs[0].occurredAt).not.toBe('2000-01-01T00:00:00.000Z');
   expect(wire.breadcrumbs[1]).toMatchObject({ category: 'navigation', message: 'Navigation',
     data: { from: `${origin}/`, to: `${origin}/checkout`, trigger: 'pushState' } });
@@ -1265,7 +1267,7 @@ test('preserves manual steps through SDK delivery, both viewer details, and hist
   const delivered = await events(environment);
   const captured = delivered.find(event => event.message === 'breadcrumb checkout failure');
   expect(captured.breadcrumbs.map(entry => entry.message)).toEqual(['Checkout opened', 'Order submitted']);
-  expect(captured.breadcrumbs[0].data).toEqual({ email: '[REDACTED_EMAIL]', route: '/checkout' });
+  expect(captured.breadcrumbs[0].data).toEqual({ route: '/checkout' });
   expect(delivered.find(event => event.message === 'after clear failure').breadcrumbs).toBeUndefined();
   expect(JSON.stringify(delivered)).not.toMatch(/demo@example|fakepass|token=hidden/);
 
@@ -1282,7 +1284,10 @@ test('preserves manual steps through SDK delivery, both viewer details, and hist
   await page.getByRole('button', { name: 'Save query data ↓' }).click();
   const download = await pendingDownload;
   const exported = JSON.parse(await readFile(await download.path(), 'utf8'));
-  expect(exported.events.find(event => event.eventId === captured.eventId).breadcrumbs).toEqual(captured.breadcrumbs);
+  const shared = exported.events.find(event => event.eventId === captured.eventId);
+  expect(shared.breadcrumbs).toEqual(captured.breadcrumbs.map(({ occurredAt, category, message }) =>
+    ({ occurredAt, category, message })));
+  expect(shared).not.toHaveProperty('browser');
 
   await page.getByRole('button', { name: 'Event Timeline', exact: true }).last().click();
   await page.getByLabel('Environment', { exact: true }).last().fill(environment);

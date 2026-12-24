@@ -4,7 +4,7 @@ import { createInterface } from 'node:readline';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { parseArgs } from 'node:util';
-import { isEventRecord } from '../apps/local-collector/store.ts';
+import { isEventRecord, redactEventRecord } from '@ihyeon/browser-error-log-protocol';
 
 const MAX_INPUT_BYTES = 128 * 1024 * 1024;
 const MAX_ROW_BYTES = 128 * 1024;
@@ -15,14 +15,15 @@ const suffix = ']}';
 
 const { values, positionals, tokens } = parseArgs({
   args: process.argv.slice(2), allowPositionals: true, strict: true, tokens: true,
-  options: { storage: { type: 'string' } },
+  options: { storage: { type: 'string' }, 'include-diagnostics': { type: 'boolean' } },
 });
 if (positionals.length > 2 || tokens.filter(token => token.kind === 'option' && token.name === 'storage').length > 1) {
-  throw new Error('Usage: export.mjs [data-directory] [destination] [--storage sqlite|jsonl]');
+  throw new Error('Usage: export.mjs [data-directory] [destination] [--storage sqlite|jsonl] [--include-diagnostics]');
 }
 if (values.storage !== undefined && values.storage !== 'sqlite' && values.storage !== 'jsonl') {
   throw new Error('--storage must be sqlite or jsonl.');
 }
+const sharing = values['include-diagnostics'] !== true;
 const directory = resolve(positionals[0] ?? '.data/micro-server');
 const destination = resolve(positionals[1] ?? `micro-events-${Date.now()}.json`);
 const names = (await readdir(directory))
@@ -70,7 +71,7 @@ async function exportJsonl() {
       if (!isEventRecord(event)) throw new Error(`Invalid v1 event in ${name}`);
       const key = JSON.stringify([event.project, event.eventId]);
       if (records.has(key)) { duplicates++; return; }
-      records.set(key, event);
+      records.set(key, redactEventRecord(event, sharing));
       if (records.size > MAX_EVENTS) { records.delete(records.keys().next().value); omitted++; }
     };
     let previous;
@@ -128,7 +129,7 @@ async function exportSqlite() {
         || event.eventId !== stored.event_id || event.project !== stored.project) {
         throw new Error('Invalid v1 event in SQLite event row.');
       }
-      const serialized = JSON.stringify(event);
+      const serialized = JSON.stringify(redactEventRecord(event, sharing));
       bytes += Buffer.byteLength(serialized) + (encoded.length ? 1 : 0);
       if (bytes > MAX_OUTPUT_BYTES) throw new Error('JSON exceeds the viewer 10 MiB limit; export a smaller copy of the database.');
       encoded.push(serialized);

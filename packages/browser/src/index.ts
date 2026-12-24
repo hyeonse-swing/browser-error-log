@@ -1,8 +1,8 @@
-import { BREADCRUMB_LIMITS, getEventReference, isEventType, type EventReference, type Breadcrumb, type ErrorEventRecord, type EventBatch, type EventType, type Runtime } from '@ihyeon/browser-error-log-protocol';
+import { BREADCRUMB_LIMITS, isPrivateDiagnosticKey, redactEventRecord, getEventReference, isEventType, type EventReference, type Breadcrumb, type ErrorEventRecord, type EventBatch, type EventType, type Runtime } from '@ihyeon/browser-error-log-protocol';
 import { createSavedQueue, type PersistentQueueOptions } from './saved-queue.js';
 import {
   DESTROYED, HttpDeliveryError, MAX_BATCH_BYTES, MAX_BATCH_EVENTS, MAX_BEACON_BYTES,
-  MAX_BEACON_EVENTS, MAX_TIMER_DELAY_MS, RETRY_DELAYS_MS, RUNTIMES, SENSITIVE_KEY,
+  MAX_BEACON_EVENTS, MAX_TIMER_DELAY_MS, RETRY_DELAYS_MS, RUNTIMES,
   ContextResolutionError, UrlSanitizationError, absoluteUrl, boundedNumber, byteLength,
   captureFlag, cleanContext as cleanContextShared, cleanText as cleanTextShared,
   cleanUrl as cleanUrlShared, currentHref, currentOrigin, errorFields, isAbort,
@@ -14,7 +14,7 @@ import {
 } from './shared.js';
 
 export type { Breadcrumb, ErrorEventRecord, EventBatch, EventReference } from '@ihyeon/browser-error-log-protocol';
-export { formatEventReference } from '@ihyeon/browser-error-log-protocol';
+export { redactLocalDiagnosticPaths, formatEventReference } from '@ihyeon/browser-error-log-protocol';
 export type { PersistentQueueOptions } from './saved-queue.js';
 export type {
   BrowserErrorLogClient, BrowserErrorLogDeliveryStatus, BrowserErrorLogDropReason,
@@ -29,6 +29,8 @@ export interface BrowserErrorLogOptions {
   release?: string;
   /** Scalar metadata added to every captured event; event context takes precedence. */
   context?: Record<string, unknown>;
+  /** Exact context keys to admit. An empty list suppresses all context. */
+  contextAllowlist?: readonly string[];
   /** Returns scalar metadata from current application state for each new event. */
   getContext?: () => Record<string, unknown> | undefined;
   endpoint?: string;
@@ -39,6 +41,8 @@ export interface BrowserErrorLogOptions {
   preset?: BrowserErrorLogPreset;
   /** Include error and component stacks; defaults to true except in minimal. */
   captureStack?: boolean;
+  /** Include navigator.userAgent. Defaults to true. */
+  captureBrowser?: boolean;
   /** With captureStack disabled, read a trusted global error's stack locally to recover a missing native caller. Never sends the stack. */
   captureSourceLocationFromStack?: boolean;
   captureConsole?: boolean;
@@ -175,6 +179,8 @@ class Client implements BrowserErrorLogFlushClient {
   private readonly navigationCaptureEnabled: boolean;
   private readonly captureErrorCause: boolean;
   private readonly captureStack: boolean;
+  private readonly captureBrowser: boolean;
+  private readonly contextAllowlist?: ReadonlySet<string>;
   private readonly consoleCaptureEnabled: boolean;
   private readonly captureGlobalErrors: boolean;
   private readonly captureUnhandledRejections: boolean;
@@ -237,6 +243,8 @@ class Client implements BrowserErrorLogFlushClient {
     this.navigationCaptureEnabled = captureFlag(options.captureNavigation, detailed) && this.hasDocument;
     this.captureErrorCause = captureFlag(options.captureErrorCause, detailed);
     this.captureStack = captureFlag(options.captureStack, !minimal);
+    this.captureBrowser = options.captureBrowser !== false;
+    if (options.contextAllowlist !== undefined) this.contextAllowlist = new Set(options.contextAllowlist);
     this.captureGlobalErrors = captureFlag(options.captureGlobalErrors, !minimal);
     this.captureUnhandledRejections = captureFlag(options.captureUnhandledRejections, !minimal);
     this.resourceCaptureEnabled = captureFlag(options.captureResourceErrors, detailed) && this.hasDocument;
@@ -262,7 +270,21 @@ class Client implements BrowserErrorLogFlushClient {
     if (options.persistentQueue) {
       const environment = this.cleanText(options.environment ?? 'development', 80);
       this.savedQueue = createSavedQueue(options.persistentQueue, this.maxQueueSize,
-        this.cleanText(options.project, 80), environment.trim() ? environment : 'development', this.endpoint, Boolean(options.transport));
+        this.cleanText(options.project, 80), environment.trim() ? environment : 'development', this.endpoint, Boolean(options.transport), event => {
+          const clean = redactEventRecord(event);
+          if (!this.captureBrowser) delete clean.browser;
+          if (!this.captureStack) {
+            delete clean.stack;
+            delete clean.componentStack;
+          }
+          if (clean.context && this.contextAllowlist) {
+            for (const key of Object.keys(clean.context)) {
+              if (!this.contextAllowlist.has(key)) delete clean.context[key];
+            }
+            if (!Object.keys(clean.context).length) delete clean.context;
+          }
+          return clean;
+        });
       for (const event of this.savedQueue?.restore() ?? []) {
         this.queue.push(event);
         this.admitDeliveryStatus(event.eventId);
@@ -847,7 +869,7 @@ class Client implements BrowserErrorLogFlushClient {
   }
 
   private cleanContext(input: unknown): ErrorEventRecord['context'] {
-    return cleanContextShared(input, this.options.sanitizeUrl);
+    return cleanContextShared(input, this.options.sanitizeUrl, this.contextAllowlist);
   }
 
   private cleanBreadcrumb(input: unknown, timestamp?: string): Breadcrumb | undefined {
@@ -870,8 +892,9 @@ class Client implements BrowserErrorLogFlushClient {
       catch { keys = []; }
       for (const key of keys) {
         if (Object.keys(data).length >= BREADCRUMB_LIMITS.dataKeys) break;
-        if (SENSITIVE_KEY.test(key)) continue;
+        if (isPrivateDiagnosticKey(key)) continue;
         const safeKey = this.cleanText(key, BREADCRUMB_LIMITS.dataKey);
+        if (isPrivateDiagnosticKey(safeKey)) continue;
         const value = read(rawData, key);
         if (typeof value === 'string') data[safeKey] = this.cleanText(value, BREADCRUMB_LIMITS.dataString);
         else if (typeof value === 'number' && Number.isFinite(value)) data[safeKey] = value;
@@ -920,7 +943,7 @@ class Client implements BrowserErrorLogFlushClient {
     name?: string; stack?: string; componentStack?: string;
     context?: unknown; network?: unknown;
   } = {}): ErrorEventRecord {
-    const userAgent = typeof navigator === 'undefined' ? undefined : read(navigator, 'userAgent');
+    const userAgent = this.captureBrowser && typeof navigator !== 'undefined' ? read(navigator, 'userAgent') : undefined;
     const eventContext = this.cleanContext(extra.context);
     let resolved: unknown;
     try { resolved = this.options.getContext?.(); }
@@ -974,12 +997,13 @@ class Client implements BrowserErrorLogFlushClient {
     const name = read(candidate, 'name');
     const stack = this.captureStack ? read(candidate, 'stack') : undefined;
     const componentStack = this.captureStack ? read(candidate, 'componentStack') : undefined;
-    const browser = read(candidate, 'browser');
+    const browser = this.captureBrowser ? read(candidate, 'browser') : undefined;
+    const { browser: _browser, ...baseFields } = base;
     const context = this.cleanContext(read(candidate, 'context'));
     const breadcrumbs = this.cleanBreadcrumbTrail(read(candidate, 'breadcrumbs'));
     const network = this.cleanNetwork(read(candidate, 'network'));
     return {
-      ...base,
+      ...baseFields,
       type: isEventType(type) ? type : base.type,
       message: this.cleanText(read(candidate, 'message') ?? base.message, 1024),
       ...(name === undefined ? { name: base.name } : { name: this.cleanText(name, 100) }),
@@ -987,7 +1011,7 @@ class Client implements BrowserErrorLogFlushClient {
       ...(this.captureStack ? { componentStack: componentStack === undefined ? undefined : this.cleanStackText(componentStack, 2048) } : {}),
       page: this.cleanUrl(read(candidate, 'page') ?? base.page),
       runtime: RUNTIMES.has(runtime as Runtime) ? runtime as Runtime : base.runtime,
-      ...(browser === undefined ? { browser: base.browser } : { browser: this.cleanText(browser, 300) }),
+      ...(typeof browser === 'string' ? { browser: this.cleanText(browser, 300) } : {}),
       ...(context ? { context } : { context: undefined }),
       ...(breadcrumbs ? { breadcrumbs } : { breadcrumbs: undefined }),
       ...(network ? { network } : { network: undefined }),

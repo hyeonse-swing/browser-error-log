@@ -1,3 +1,4 @@
+import { redactEventRecord } from '@ihyeon/browser-error-log-protocol';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { EVENT_LABELS, formatEventReference, parseEventReference, type ErrorEventRecord, type EventFilter, type EventType } from '@ihyeon/browser-error-log-protocol';
 import { eventDataSource, viewerConfig } from './data-source';
@@ -279,7 +280,7 @@ export function App() {
     if (!selected || eventKey(selected) !== selectedId) return;
     const event = selectedId;
     try {
-      await navigator.clipboard.writeText(JSON.stringify(selected, null, 2));
+      await navigator.clipboard.writeText(JSON.stringify(redactEventRecord(selected, true), null, 2));
       setCopyState({ event, status: 'Copied' });
     } catch {
       setCopyState({ event, status: 'Copy failed' });
@@ -367,7 +368,7 @@ export function App() {
         {!loading && events.length > 0 && !cursor && <div className="list-end">{t(locale, 'You reached the last event')} <span>{t(locale, '— END OF LOG')}</span></div>}
       </section>
 
-      <section className={`detail-panel ${mobileDetail ? 'mobile-visible' : ''}`} aria-label={t(locale, 'Event details')}><div className="panel-heading detail-heading"><div><span className="section-index">{t(locale, '02 / INSPECTOR')}</span><h2>{t(locale, 'Event details')}</h2></div>{selected && eventKey(selected) === selectedId && <div className="detail-copy-actions"><button className="copy-button" type="button" onClick={copyReference} aria-label={t(locale, 'Copy reference')}><Icon name="copy" size={15}/>{t(locale, 'Copy reference')}</button><button className="copy-button" type="button" onClick={copyEvent} title={t(locale, 'Copy event JSON')}><Icon name="copy" size={15}/>{t(locale, copyState?.event === selectedId ? copyState.status : 'Copy JSON')}</button></div>}</div><button className="mobile-back" type="button" onClick={() => setMobileDetail(false)}><Icon name="arrow" size={17}/> {t(locale, 'Back to list')}</button>
+      <section className={`detail-panel ${mobileDetail ? 'mobile-visible' : ''}`} aria-label={t(locale, 'Event details')}><div className="panel-heading detail-heading"><div><span className="section-index">{t(locale, '02 / INSPECTOR')}</span><h2>{t(locale, 'Event details')}</h2></div>{selected && eventKey(selected) === selectedId && <div className="detail-copy-actions"><button className="copy-button" type="button" onClick={copyReference} aria-label={t(locale, 'Copy reference')}><Icon name="copy" size={15}/>{t(locale, 'Copy reference')}</button><button className="copy-button" type="button" onClick={copyEvent} title={t(locale, 'Copy sanitized event JSON')}><Icon name="copy" size={15}/>{t(locale, copyState?.event === selectedId ? copyState.status : 'Copy JSON')}</button></div>}</div><button className="mobile-back" type="button" onClick={() => setMobileDetail(false)}><Icon name="arrow" size={17}/> {t(locale, 'Back to list')}</button>
         {!selectedId && <div className="detail-empty"><span className="detail-empty-icon">↗</span><strong>{t(locale, 'Select an event')}</strong><p>{t(locale, 'Select an event from the list to')}<br/>{t(locale, 'see its details here.')}</p></div>}
         {selectedId && detailError && !selected && <div className="state-box state-error"><strong>{t(locale, 'Could not load event details')}</strong><span>{localizeError(locale, detailError)}</span><button type="button" onClick={() => { setSelectedId(undefined); window.setTimeout(() => setSelectedId(selectedId), 0); }}>{t(locale, 'Retry')}</button></div>}
         {selectedId && detailLoading && !selected && <div className="state-box"><span className="loading-mark"/>{t(locale, 'Loading event details')}</div>}

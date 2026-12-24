@@ -111,7 +111,7 @@ Use the [portable integration skill](skills/browser-error-log/SKILL.md) with an 
 - **Keep integration flexible:** use the supplied endpoint or `transport(batch, { signal })`. Public event and viewer data-source types support a self-owned backend.
 - **Bound reporting work:** queue, batch, timeout, and retry limits make delivery best-effort and keep diagnostics from replacing an application error.
 
-The SDK strips URL query strings, fragments, and user information and masks common sensitive patterns. This does **not** guarantee complete redaction: add application-specific `sanitizeUrl` and `beforeSend` rules. Request/response bodies, cookies, form values, DOM snapshots, and session replay are not collected. Alerts, native crashes, and guaranteed delivery are not included.
+The SDK and the included collectors redact URL credentials, queries, fragments, common identifier segments, and recognizable sensitive text. Set `contextAllowlist` to keep only the scalar diagnostics you need and `captureBrowser: false` to omit the user-agent. Use route templates with `sanitizeUrl` and use `beforeSend` for application-specific privacy rules. Automatic redaction is best-effort. Viewer copies and downloads use a minimized sharing format that preserves v1 event references. The SDK excludes request and response bodies, cookies, form values, DOM snapshots, and session replay. Alerts, native crashes, and guaranteed delivery are outside its scope. See the [security and retention notes](SECURITY.md).
 
 Infrastructure is not included. Hosting, servers, databases, storage, bandwidth, domains, backups, and third-party services are selected and paid for by each operator. Any charges are billed independently by their providers, not by this project or its maintainers.
 

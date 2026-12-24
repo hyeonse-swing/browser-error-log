@@ -57,6 +57,24 @@ afterEach(async () => {
   await Promise.all(folders.splice(0).map(folder => rm(folder, { recursive: true, force: true })));
 });
 
+it.each(['sqlite', 'jsonl'] as const)('redacts unfiltered legacy SDK input before writing to %s', async mode => {
+  const settings = await options();
+  const store = await storage(mode, settings);
+  const record = event('redaction', {
+    page: '/customers/example-customer/orders/example-order?token=example-token',
+    message: 'CustomerId=example-customer phone=010-5555-1122',
+    context: { customerId: 'example-customer', stage: 'checkout' },
+  });
+  await store.writeBatch([record]);
+  await store.close();
+  const file = join(settings.dataDir, mode === 'sqlite' ? 'events.sqlite' : 'events.jsonl');
+  const saved = await readFile(file);
+  if (process.platform !== 'win32') expect((await stat(file)).mode & 0o777).toBe(0o600);
+  expect(saved.toString('utf8')).not.toMatch(/example-customer|example-order|example-token|5555-1122/);
+  expect(saved.toString('utf8')).toContain('/customers/:id/orders/:id');
+  expect(saved.toString('utf8')).toContain('"stage":"checkout"');
+});
+
 describe('SQLite micro storage', () => {
   it('retains a cloned breadcrumb trail in detail and list after restart', async () => {
     const settings = await options();

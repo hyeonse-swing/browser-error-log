@@ -30,22 +30,22 @@ describe('beforeBreadcrumb', () => {
     let retained: any;
     const hooked = client({ beforeBreadcrumb: crumb => {
       retained = crumb;
-      expect(crumb).toMatchObject({ category: 'manual', message: 'GET /private', data: { email: '[REDACTED_EMAIL]' } });
+      expect(crumb).toMatchObject({ category: 'manual', message: 'GET /private', data: { step: 'open' } });
       crumb.message = 'mutated';
-      crumb.data!.email = 'changed';
+      crumb.data!.step = 'changed';
       return undefined;
     } });
-    const input = { message: 'GET /private?token=hidden', data: { email: 'bob@example.com' } };
+    const input = { message: 'GET /private?token=hidden', data: { step: 'open', email: 'bob@example.com' } };
     hooked.instance.addBreadcrumb(input);
-    input.data.email = 'later@example.com';
+    input.data.step = 'later';
     const first = (await capture(hooked.instance, hooked.batches))[0];
     retained.message = 'late change';
-    retained.data.email = 'late change';
+    retained.data.step = 'late change';
     hooked.instance.captureException(new Error('again'));
     await hooked.instance.flush();
-    expect(first.breadcrumbs?.[0]).toMatchObject({ message: 'mutated', data: { email: 'changed' } });
+    expect(first.breadcrumbs?.[0]).toMatchObject({ message: 'mutated', data: { step: 'changed' } });
     expect(hooked.batches.at(-1)?.events[0].breadcrumbs?.[0].message).toBe('mutated');
-    expect(hooked.batches.at(-1)?.events[0].breadcrumbs?.[0].data?.email).toBe('changed');
+    expect(hooked.batches.at(-1)?.events[0].breadcrumbs?.[0].data?.step).toBe('changed');
 
     const replacement = client({ beforeBreadcrumb: () => ({ category: 'custom', message: 'replacement', data: { ok: true }, extra: 'discard' }) });
     replacement.instance.addBreadcrumb({ message: 'original' });

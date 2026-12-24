@@ -24,6 +24,7 @@ const MIME_TYPES: Record<string, string> = {
 function applyViewerSecurityHeaders(res: ServerResponse, includeCsp: boolean): void {
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Permissions-Policy', 'camera=(), geolocation=(), microphone=()');
   res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
   if (includeCsp) {
     res.setHeader(

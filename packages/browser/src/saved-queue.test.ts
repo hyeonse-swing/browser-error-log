@@ -30,3 +30,16 @@ it('allows capture to continue when the browser rejects storage writes', () => {
   expect(() => queue.save(event(1))).not.toThrow();
   expect(queue.restore()).toEqual([]);
 });
+
+it('redacts legacy entries before returning or rewriting them without changing retry IDs', () => {
+  const prefix = 'browser-error-log:v1:' + JSON.stringify(['legacy', 'sample', 'test', '', true]) + ':';
+  const key = prefix + 'sample-1';
+  window.localStorage.setItem(key, JSON.stringify({
+    savedAt: Date.now(),
+    event: { ...event(1), page: '/orders/10023?key=removed#private',
+      context: { customerId: 'unshared-customer', stage: 'checkout' } },
+  }));
+  const queue = createSavedQueue({ key: 'legacy' }, 3, 'sample', 'test', undefined, true)!;
+  expect(queue.restore()[0]).toMatchObject({ eventId: 'sample-1', page: '/orders/:id', context: { stage: 'checkout' } });
+  expect(window.localStorage.getItem(key)).not.toMatch(/10023|unshared-customer|\?key|#private/);
+});

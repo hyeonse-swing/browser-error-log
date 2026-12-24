@@ -1,4 +1,4 @@
-import type { ErrorEventRecord, EventBatch, EventType, Runtime } from '@ihyeon/browser-error-log-protocol';
+import { isPrivateDiagnosticKey, redactDiagnosticText, redactDiagnosticUrl, type ErrorEventRecord, type EventBatch, type EventType, type Runtime } from '@ihyeon/browser-error-log-protocol';
 
 export interface CaptureExtra {
   type?: EventType;
@@ -39,7 +39,6 @@ export const MAX_BEACON_EVENTS = 10;
 export const MAX_BEACON_BYTES = 24_000;
 export const RETRY_DELAYS_MS = [250, 500];
 export const MAX_TIMER_DELAY_MS = 2_147_483_647;
-export const SENSITIVE_KEY = /(?:password|passwd|token|secret|authorization|cookie|session|api.?key|credential|bearer|private.?key)/i;
 export const RUNTIMES = new Set<Runtime>(['browser', 'webview-ios', 'webview-android', 'unknown']);
 export const DESTROYED = Symbol('destroyed');
 
@@ -213,39 +212,16 @@ export function cleanUrl(input: unknown, sanitizeUrl?: (url: string) => string):
     catch { throw new UrlSanitizationError('URL sanitizer failed'); }
     if (typeof value !== 'string' || !value) throw new UrlSanitizationError('URL sanitizer returned no URL');
   }
-  try {
-    const base = currentHref();
-    const url = base ? new URL(value, base) : new URL(value);
-    if (url.protocol !== 'http:' && url.protocol !== 'https:') return '[unsupported URL]';
-    url.username = '';
-    url.password = '';
-    url.search = '';
-    url.hash = '';
-    return cleanText(url.href, 1024, sanitizeUrl, false);
-  } catch { return cleanText(value, 1024, sanitizeUrl, false).split(/[?#]/, 1)[0]; }
+  return redactDiagnosticUrl(value, currentHref() || undefined).slice(0, 1024);
 }
 
 export function cleanText(input: unknown, length: number, sanitizeUrl?: (url: string) => string, replaceUrls = true): string {
-  let value = safeString(input);
-  if (replaceUrls) {
-    value = value.replace(/https?:\/\/[^\s<>"'()[\]]+/gi, match => cleanUrl(match, sanitizeUrl));
-    value = value.replace(/(^|[\s"'(\[=])((?:\/(?!\/)|\.{1,2}\/)[^\s<>"'()[\]?#]*[?#][^\s<>"'()[\]]+|[a-z][\w.-]*(?:\/[^\s<>"'()[\]?#]*)?(?:\?[a-z0-9_.-]+=[^\s<>"'()[\]]+|#[^\s<>"'()[\]]+)|\?[a-z0-9_.-]+=[^\s<>"'()[\]]+)/gi,
-      (_match, prefix: string, url: string) => {
-        const punctuation = /[.,;!]+$/.exec(url)?.[0] ?? '';
-        const core = url.slice(0, url.length - punctuation.length);
-        const cleaned = sanitizeUrl
-          ? cleanUrl(core, sanitizeUrl)
-          : core.startsWith('?') ? '[redacted query]' : cleanText(core.split(/[?#]/, 1)[0], 1024, sanitizeUrl, false);
-        return `${prefix}${cleaned}${punctuation}`;
-      });
-  }
-  return value
-    .replace(/\bBearer\s+[A-Za-z0-9._~+\/-]+/gi, 'Bearer [REDACTED]')
-    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[REDACTED_EMAIL]')
-    .slice(0, length);
+  const clean = sanitizeUrl ? (url: string) => cleanUrl(url, sanitizeUrl) : undefined;
+  return redactDiagnosticText(safeString(input), length, clean, replaceUrls);
 }
 
-export function cleanContext(input: unknown, sanitizeUrl?: (url: string) => string): ErrorEventRecord['context'] {
+export function cleanContext(input: unknown, sanitizeUrl?: (url: string) => string,
+  allowlist?: ReadonlySet<string>): ErrorEventRecord['context'] {
   if (!input || typeof input !== 'object') return undefined;
   const output: NonNullable<ErrorEventRecord['context']> = {};
   let keys: string[];
@@ -253,9 +229,10 @@ export function cleanContext(input: unknown, sanitizeUrl?: (url: string) => stri
   catch { return undefined; }
   for (const key of keys) {
     if (Object.keys(output).length >= 12) break;
-    if (SENSITIVE_KEY.test(key)) continue;
+    if (isPrivateDiagnosticKey(key) || (allowlist && !allowlist.has(key))) continue;
     const value = read(input, key);
     const safeKey = cleanText(key, 80, sanitizeUrl);
+    if (isPrivateDiagnosticKey(safeKey)) continue;
     if (typeof value === 'string') output[safeKey] = cleanText(value, 500, sanitizeUrl);
     else if (typeof value === 'number' && Number.isFinite(value)) output[safeKey] = value;
     else if (typeof value === 'boolean' || value === null) output[safeKey] = value;

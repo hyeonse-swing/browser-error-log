@@ -1,7 +1,7 @@
 import { lstat, mkdir, open, readdir, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { isEventRecord, type ErrorEventRecord, type EventFilter, type EventPage } from '@ihyeon/browser-error-log-protocol';
+import { isEventRecord, redactEventRecord, type ErrorEventRecord, type EventFilter, type EventPage } from '@ihyeon/browser-error-log-protocol';
 import type { SourceMapManifest } from '../../../apps/viewer/src/source-map-manifest.ts';
 import type { MicroStorage, SourceMapRegistrationResult, StorageMode, StorageOptions, StoredSourceMap, WriteResult } from './types.ts';
 
@@ -17,43 +17,10 @@ function normalizeEvents(events: ErrorEventRecord[], receivedAt: string): ErrorE
   if (!Array.isArray(events) || events.some(event => !isEventRecord(event))) {
     throw new Error('Invalid event record');
   }
-  // Build every payload before a transaction or append. Extra request properties are not persisted.
-  return events.map(event => {
-    return {
-      schemaVersion: event.schemaVersion,
-      eventId: event.eventId,
-      project: event.project,
-      environment: event.environment,
-      release: event.release,
-      sdkVersion: event.sdkVersion,
-      occurredAt: new Date(event.occurredAt).toISOString(),
-      receivedAt,
-      viewId: event.viewId,
-      sequence: event.sequence,
-      elapsedMs: event.elapsedMs,
-      type: event.type,
-      message: event.message,
-      ...(event.name !== undefined ? { name: event.name } : {}),
-      ...(event.stack !== undefined ? { stack: event.stack } : {}),
-      ...(event.componentStack !== undefined ? { componentStack: event.componentStack } : {}),
-      page: event.page,
-      runtime: event.runtime,
-      ...(event.browser !== undefined ? { browser: event.browser } : {}),
-      ...(event.context !== undefined ? { context: { ...event.context } } : {}),
-      ...(event.breadcrumbs !== undefined ? { breadcrumbs: event.breadcrumbs.map(crumb => ({
-        occurredAt: crumb.occurredAt,
-        category: crumb.category,
-        message: crumb.message,
-        ...(crumb.data !== undefined ? { data: { ...crumb.data } } : {}),
-      })) } : {}),
-      ...(event.network !== undefined ? { network: {
-        method: event.network.method,
-        url: event.network.url,
-        durationMs: event.network.durationMs,
-        ...(event.network.status !== undefined ? { status: event.network.status } : {}),
-      } } : {}),
-    };
-  });
+  // Prepare the redacted payload before starting a transaction or append.
+  return events.map(event => redactEventRecord({
+    ...event, occurredAt: new Date(event.occurredAt).toISOString(), receivedAt,
+  }));
 }
 
 function timestamp(now: () => number): string {
@@ -108,6 +75,7 @@ class SqliteStorage implements MicroStorage {
     // One server process owns this connection. Cross-process writer coordination is outside this store.
     db.exec('PRAGMA journal_mode=DELETE');
     db.exec('PRAGMA synchronous=FULL');
+    db.exec('PRAGMA secure_delete=ON');
     // The main database cannot grow past max_page_count. DELETE journaling has no retained WAL;
     // a transaction's temporary rollback journal may still briefly use additional disk space.
     db.exec(`PRAGMA page_size=${DEFAULT_PAGE_SIZE}`);
@@ -249,7 +217,7 @@ class SqliteStorage implements MicroStorage {
     const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
     const rows = this.db.prepare(`SELECT payload, occurred_at, event_id, project FROM events ${where}
       ORDER BY occurred_at DESC, event_id DESC, project DESC LIMIT ?`).all(...args, limit + 1) as Row[];
-    const events = rows.slice(0, limit).map(row => JSON.parse(row.payload) as ErrorEventRecord);
+    const events = rows.slice(0, limit).map(row => redactEventRecord(JSON.parse(row.payload) as ErrorEventRecord));
     const last = rows[limit - 1];
     return {
       events,
@@ -263,7 +231,7 @@ class SqliteStorage implements MicroStorage {
     this.ensureOpen();
     this.transaction(() => this.prune());
     const row = this.selectOne.get(project, eventId) as { payload: string } | undefined;
-    return row ? JSON.parse(row.payload) as ErrorEventRecord : null;
+    return row ? redactEventRecord(JSON.parse(row.payload) as ErrorEventRecord) : null;
   }
 
   registerSourceMap(manifest: SourceMapManifest, mapBytes: Buffer, segmentCount: number): SourceMapRegistrationResult {
@@ -407,7 +375,7 @@ class JsonlStorage implements MicroStorage {
       const size = await this.recoverTail();
       if (size + bytes > this.options.logFileBytes) await this.rotate();
       if (bytes) {
-        const handle = await open(this.file(0), 'a');
+        const handle = await open(this.file(0), 'a', 0o600);
         try {
           await handle.writeFile(content, 'utf8');
           await handle.sync();
@@ -432,6 +400,17 @@ class JsonlStorage implements MicroStorage {
   }
 }
 
+async function openPrivateDatabase(path: string): Promise<DatabaseSync> {
+  try {
+    const handle = await open(path, 'ax', 0o600);
+    await handle.close();
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    if (!(await lstat(path)).isFile()) throw new Error('Expected a regular database file');
+  }
+  return new DatabaseSync(path);
+}
+
 export async function createStorage(mode: StorageMode, options: StorageOptions): Promise<MicroStorage> {
   if (!options.dataDir || !Number.isFinite(options.retentionDays) || options.retentionDays <= 0 ||
       !Number.isInteger(options.maxEvents) || options.maxEvents < 1 ||
@@ -440,17 +419,17 @@ export async function createStorage(mode: StorageMode, options: StorageOptions):
       !Number.isInteger(options.logFiles) || options.logFiles < 1) {
     throw new Error('Invalid storage options');
   }
-  await mkdir(options.dataDir, { recursive: true });
+  await mkdir(options.dataDir, { recursive: true, mode: 0o700 });
   if (mode === 'jsonl') {
     const log = new JsonlStorage(options);
     await log.initialize();
     return log;
   }
   if (mode !== 'sqlite') throw new Error('Invalid storage mode');
-  const db = new DatabaseSync(join(options.dataDir, 'events.sqlite'));
+  const db = await openPrivateDatabase(join(options.dataDir, 'events.sqlite'));
   let mapDb: DatabaseSync | undefined;
   try {
-    if (options.sourceMapToken) mapDb = new DatabaseSync(join(options.dataDir, 'source-maps.sqlite'));
+    if (options.sourceMapToken) mapDb = await openPrivateDatabase(join(options.dataDir, 'source-maps.sqlite'));
     return new SqliteStorage(db, options, mapDb);
   } catch (error) {
     mapDb?.close();

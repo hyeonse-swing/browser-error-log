@@ -91,9 +91,27 @@ describe('portable history', () => {
     const loaded = await loadHistory(source(async () => ({ events: [original] })), {}, new AbortController().signal);
     trail[0].data.route = '/mutated';
     expect(loaded.events[0].breadcrumbs?.[0].data).toEqual({ route: '/home' });
-    const exported = serializeHistory(loaded.events);
+    const exported = serializeHistory(loaded.events, { includeDiagnostics: true });
     expect(parseHistoryJson(exported).events[0].breadcrumbs).toEqual(loaded.events[0].breadcrumbs);
     expect(JSON.parse(exported).events[0].breadcrumbs).toEqual(loaded.events[0].breadcrumbs);
+  });
+
+  it('exports only sanitized text, generated stack positions and operational fields by default', () => {
+    const raw = event({
+      page: 'https://user:fake@case.example.invalid/orders/example-private-case?token=removed#hidden',
+      message: 'OrderId=example-private-case failed for +1 202 555 0199',
+      browser: 'client fingerprint example',
+      context: { orderId: 'example-private-case', note: 'freeform diagnostic' },
+      componentStack: 'at ExampleName (file:///Users/local-example/app.tsx:4:2)',
+      stack: 'Error: private stack text\n    at ExampleName (https://case.example.invalid/assets/app.js:12:7)',
+    });
+    const exported = serializeHistory([raw]);
+    expect(exported).not.toMatch(/example-private-case|user:fake|token=removed|#hidden|555 0199|fingerprint|freeform diagnostic|ExampleName|local-example|private stack text/);
+    expect(parseHistoryJson(exported).events[0]).toMatchObject({
+      project: raw.project, eventId: raw.eventId, page: 'https://case.example.invalid/orders/:id',
+      stack: '    at https://case.example.invalid/assets/app.js:12:7',
+    });
+    expect(raw.context?.orderId).toBe('example-private-case');
   });
 
   it('rejects malformed breadcrumb imports and exports', () => {
@@ -120,7 +138,7 @@ describe('portable history', () => {
     expect(result.events[0].occurredAt).toBe('2026-10-02T00:00:00.000Z');
     expect(result.events[0]).not.toHaveProperty('secret');
     expect(result.events[0].network).not.toHaveProperty('secret');
-    expect(parseHistoryJson(serializeHistory(result.events))).toEqual(result);
+    expect(parseHistoryJson(serializeHistory(result.events, { includeDiagnostics: true }))).toEqual(result);
   });
 
   it('preserves capped-history provenance through export and rejects invalid partial flags', () => {

@@ -1,10 +1,12 @@
 'use client';
 
 import * as React from 'react';
-import { formatEventReference, type BrowserErrorLogClient, type BrowserErrorLogReferenceClient, type CaptureExtra, type EventReference } from '@ihyeon/browser-error-log';
+import { formatEventReference, redactLocalDiagnosticPaths, type BrowserErrorLogClient, type BrowserErrorLogReferenceClient, type CaptureExtra, type EventReference } from '@ihyeon/browser-error-log';
 
 export interface ErrorBoundaryProps {
   client: BrowserErrorLogClient & Partial<Pick<BrowserErrorLogReferenceClient, 'captureExceptionWithReference'>>;
+  /** Attach a React component stack with local paths redacted. Defaults to true. */
+  captureComponentStack?: boolean;
   /** Called when a reference-aware client admits this render error to its queue. */
   onCapture?: (reference: EventReference) => void;
   /** Retry a failed subtree when its route or resource identity changes. */
@@ -81,11 +83,12 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
 
   componentDidCatch(error: unknown, info: React.ErrorInfo): void {
     try {
-      const { client, onCapture } = this.props;
-      const extra: CaptureExtra = {
-        type: 'react',
-        componentStack: info.componentStack ?? undefined,
-      };
+      const { client, onCapture, captureComponentStack = true } = this.props;
+      const extra: CaptureExtra = { type: 'react' };
+      if (captureComponentStack && typeof info.componentStack === 'string') {
+        // The SDK still needs the browser URL to verify generated frame locations.
+        extra.componentStack = redactLocalDiagnosticPaths(info.componentStack).slice(0, 2048);
+      }
       const { fallback, useDefaultFallback } = this.props;
       if ((onCapture || typeof fallback === 'function' || (fallback === undefined && useDefaultFallback)) && client.captureExceptionWithReference) {
         const reference = client.captureExceptionWithReference(error, extra);

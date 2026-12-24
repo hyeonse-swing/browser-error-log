@@ -209,3 +209,5 @@ const eventTypes = new Set(Object.keys(EVENT_LABELS));
 export function isEventType(value: unknown): value is EventType {
   return typeof value === 'string' && eventTypes.has(value);
 }
+
+export { isPrivateDiagnosticKey, redactDiagnosticText, redactDiagnosticUrl, redactEventRecord, redactLocalDiagnosticPaths } from './privacy.js';

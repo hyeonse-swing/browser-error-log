@@ -261,6 +261,8 @@ currentAppSection = 'account'; // 이후 이벤트에는 현재 값을 사용
 
 기본 HTTP 수집은 5xx와 네트워크 실패를 포함하고 의도적인 취소와 수집기 endpoint를 제외합니다. SDK는 URL 쿼리·해시·자격 정보와 흔한 이메일/토큰 패턴을 제거합니다. 요청/응답 본문, 쿠키, 페이지 HTML, 요소 텍스트, 폼 입력, 세션 녹화는 수집하지 않습니다. 오류 메시지, URL 경로, 스택, 사용자 지정 context에는 민감정보가 남을 수 있으므로 앱별 필터를 설정하세요. `beforeSend`나 `sanitizeUrl`이 실패하면 이벤트를 버립니다.
 
+일반판과 lite는 URL 자격 증명·쿼리·프래그먼트와 `/orders/123`처럼 식별자로 판단한 경로를 가립니다. 진단 문구의 이메일, 전화번호, 인증값과 로컬 파일 경로도 정제합니다. 앱별 식별자는 라우터의 템플릿으로 바꾸는 `sanitizeUrl`을 설정하세요. `contextAllowlist: ['buildChannel', 'feature']`는 초기·동적·개별·훅에서 제공하는 context 모두에 적용됩니다. 빈 배열이면 context가 빠지고, 필요한 진단 필드는 `filename`처럼 직접 추가할 수 있습니다. `beforeSend` 인자의 `browser`를 삭제하거나 반환값에서 빼면 사용자 에이전트가 빠집니다. 수집 단계에서부터 끄려면 `captureBrowser: false`를 사용하세요. 일반적인 패턴을 정제하며, 오류 문구·작업 기록·맥락에 고객 데이터를 입력하면 놓치는 정보가 있을 수 있습니다. `beforeSend`나 `sanitizeUrl`이 실패하면 해당 이벤트를 버립니다.
+
 사용자 지정 `transport(batch, { signal })`에서는 요청에 `signal`을 전달하고 전송 실패 시 reject하세요. 자동 네트워크 오류 수집이나 요청 기록을 원하면 자기 전송을 제외할 `endpoint`를 지정해야 합니다. 없으면 사용자 지정 transport에서 두 경로를 모두 끕니다. 기본 전송은 credentials를 보내지 않습니다.
 
 ## 전역 JavaScript 자동 수집 제어

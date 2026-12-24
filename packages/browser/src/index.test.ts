@@ -226,7 +226,8 @@ describe('browser error client', () => {
     await instance.flush();
     expect(native).toHaveBeenCalledExactlyOnceWith(...args);
     expect(captured[0].events[0]).toMatchObject({
-      type: 'console', message: args.map(String).join(' '), name: 'TypeError', stack: first.stack,
+      type: 'console', message: args.map(String).join(' '), name: 'TypeError',
+      stack: expect.stringContaining('TypeError: first\n    at [LOCAL_PATH]'),
     });
     expect(captured[0].events[0].stack).not.toBe(second.stack);
   });

@@ -1,5 +1,5 @@
 import type { ErrorEventRecord, EventDataSource, EventFilter, EventPage, Runtime } from '@ihyeon/browser-error-log-protocol';
-import { isBreadcrumbTrail, isEventType } from '@ihyeon/browser-error-log-protocol';
+import { isBreadcrumbTrail, isEventType, redactEventRecord } from '@ihyeon/browser-error-log-protocol';
 
 export const MAX_HISTORY_EVENTS = 10_000;
 export const MAX_IMPORT_BYTES = 10 * 1024 * 1024;
@@ -98,7 +98,7 @@ function projectEvent(value: unknown, label: string): ErrorEventRecord {
     const entries = Object.entries(context).map(([key, value]) => {
       if (value !== null && typeof value !== 'string' && typeof value !== 'boolean' &&
           !(typeof value === 'number' && Number.isFinite(value))) {
-        throw new Error(`${label}.context.${key} must be a string, finite number, boolean, or null.`);
+        throw new Error(`${label}.context values must be strings, finite numbers, booleans, or null.`);
       }
       return [key, value] as const;
     });
@@ -261,9 +261,9 @@ export function parseHistoryJson(text: string): HistoryResult {
   return { ...deduplicate(events, 'Imported event'), truncated: partial };
 }
 
-export function serializeHistory(events: ErrorEventRecord[], options?: { truncated?: boolean }): string {
+export function serializeHistory(events: ErrorEventRecord[], options?: { truncated?: boolean; includeDiagnostics?: boolean }): string {
   const normalized = deduplicate(events, 'Exported event');
-  const text = JSON.stringify({ schemaVersion: 1, ...(options?.truncated ? { partial: true } : {}), events: normalized.events });
+  const text = JSON.stringify({ schemaVersion: 1, ...(options?.truncated ? { partial: true } : {}), events: normalized.events.map(event => redactEventRecord(event, !options?.includeDiagnostics)) });
   checkBytes(text);
   return text;
 }

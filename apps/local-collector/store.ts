@@ -1,4 +1,4 @@
-import type { ErrorEventRecord, EventFilter, EventPage, EventType } from '@ihyeon/browser-error-log-protocol';
+import { redactEventRecord, type ErrorEventRecord, type EventFilter, type EventPage, type EventType } from '@ihyeon/browser-error-log-protocol';
 export { isEventRecord } from '@ihyeon/browser-error-log-protocol';
 
 export class EventStore {
@@ -8,7 +8,7 @@ export class EventStore {
     // Public IDs are unique within a project, not globally across installations.
     const key = JSON.stringify([event.project, event.eventId]);
     if (this.events.has(key)) return false;
-    this.events.set(key, { ...event, occurredAt: new Date(event.occurredAt).toISOString(), receivedAt: new Date().toISOString() });
+    this.events.set(key, redactEventRecord({ ...event, occurredAt: new Date(event.occurredAt).toISOString(), receivedAt: new Date().toISOString() }));
     while (this.events.size > this.capacity) this.events.delete(this.events.keys().next().value!);
     return true;
   }

@@ -32,6 +32,8 @@ export interface BrowserErrorLogLiteOptions {
   enabled?: boolean;
   /** Scalar metadata added to every captured event; event context takes precedence. */
   context?: Record<string, unknown>;
+  /** Exact context keys to admit. An empty list suppresses all context. */
+  contextAllowlist?: readonly string[];
   /** Returns scalar metadata from current application state for each new event. */
   getContext?: () => Record<string, unknown> | undefined;
   /** Captures global JavaScript errors automatically; defaults to true. */
@@ -40,6 +42,8 @@ export interface BrowserErrorLogLiteOptions {
   captureUnhandledRejections?: boolean;
   /** Include error and component stacks; defaults to true. */
   captureStack?: boolean;
+  /** Include navigator.userAgent. Defaults to true. */
+  captureBrowser?: boolean;
   /** Probability of admitting each captured event, from 0 to 1; defaults to 1. */
   sampleRate?: number;
   beforeSend?: (event: ErrorEventRecord) => ErrorEventRecord | false | null | void;
@@ -79,6 +83,8 @@ class LiteClient implements BrowserErrorLogLiteClient {
   private readonly captureGlobalErrors: boolean;
   private readonly captureUnhandledRejections: boolean;
   private readonly captureStack: boolean;
+  private readonly captureBrowser: boolean;
+  private readonly contextAllowlist?: ReadonlySet<string>;
   private readonly pauseWhileOffline: boolean;
   private readonly maxQueueSize: number;
   private readonly maxBatchSize: number;
@@ -113,6 +119,8 @@ class LiteClient implements BrowserErrorLogLiteClient {
     this.captureGlobalErrors = captureFlag(options.captureGlobalErrors, true);
     this.captureUnhandledRejections = captureFlag(options.captureUnhandledRejections, true);
     this.captureStack = captureFlag(options.captureStack, true);
+    this.captureBrowser = options.captureBrowser !== false;
+    if (options.contextAllowlist !== undefined) this.contextAllowlist = new Set(options.contextAllowlist);
     this.pauseWhileOffline = options.pauseWhileOffline === true;
     this.maxQueueSize = boundedNumber(options.maxQueueSize, 1, 100, 50);
     this.maxBatchSize = boundedNumber(options.maxBatchSize, 1, MAX_BATCH_EVENTS, MAX_BATCH_EVENTS);
@@ -322,13 +330,13 @@ class LiteClient implements BrowserErrorLogLiteClient {
     name?: string; stack?: string; componentStack?: string; context?: unknown;
   } = {}): ErrorEventRecord {
     const sanitize = this.options.sanitizeUrl;
-    const userAgent = typeof navigator === 'undefined' ? undefined : read(navigator, 'userAgent');
-    const eventContext = cleanContext(extra.context, sanitize);
+    const userAgent = this.captureBrowser && typeof navigator !== 'undefined' ? read(navigator, 'userAgent') : undefined;
+    const eventContext = cleanContext(extra.context, sanitize, this.contextAllowlist);
     let resolved: unknown;
     try { resolved = this.options.getContext?.(); }
     catch { throw new ContextResolutionError('Context resolver failed'); }
-    const dynamicContext = cleanContext(resolved, sanitize);
-    const defaults = cleanContext(this.options.context, sanitize);
+    const dynamicContext = cleanContext(resolved, sanitize, this.contextAllowlist);
+    const defaults = cleanContext(this.options.context, sanitize, this.contextAllowlist);
     let context = eventContext;
     if (dynamicContext || defaults) {
       context = { ...eventContext };
@@ -372,10 +380,11 @@ class LiteClient implements BrowserErrorLogLiteClient {
     const name = read(candidate, 'name');
     const stack = this.captureStack ? read(candidate, 'stack') : undefined;
     const componentStack = this.captureStack ? read(candidate, 'componentStack') : undefined;
-    const browser = read(candidate, 'browser');
-    const context = cleanContext(read(candidate, 'context'), sanitize);
+    const browser = this.captureBrowser ? read(candidate, 'browser') : undefined;
+    const { browser: _browser, ...baseFields } = base;
+    const context = cleanContext(read(candidate, 'context'), sanitize, this.contextAllowlist);
     return {
-      ...base,
+      ...baseFields,
       type: isEventType(type) ? type : base.type,
       message: cleanText(read(candidate, 'message') ?? base.message, 1024, sanitize),
       ...(name === undefined ? { name: base.name } : { name: cleanText(name, 100, sanitize) }),
@@ -383,7 +392,7 @@ class LiteClient implements BrowserErrorLogLiteClient {
       ...(this.captureStack ? { componentStack: componentStack === undefined ? undefined : cleanText(componentStack, 2048, sanitize) } : {}),
       page: cleanUrl(read(candidate, 'page') ?? base.page, sanitize),
       runtime: RUNTIMES.has(runtime as Runtime) ? runtime as Runtime : base.runtime,
-      ...(browser === undefined ? { browser: base.browser } : { browser: cleanText(browser, 300, sanitize) }),
+      ...(typeof browser === 'string' ? { browser: cleanText(browser, 300, sanitize) } : {}),
       ...(context ? { context } : { context: undefined }),
     };
   }

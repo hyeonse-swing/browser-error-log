@@ -72,6 +72,11 @@ try {
   assert.equal((await fetch(address)).status, 401);
   const viewer = await fetch(address, { headers: auth });
   assert.equal(viewer.status, 200);
+  assert.equal(viewer.headers.get('permissions-policy'), 'camera=(), geolocation=(), microphone=()');
+  assert.equal(viewer.headers.get('referrer-policy'), 'no-referrer');
+  assert.equal(viewer.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(viewer.headers.get('x-frame-options'), 'DENY');
+  assert.match(viewer.headers.get('content-security-policy'), /frame-ancestors 'none'/);
   assert.match(await viewer.text(), /<script src="\/api\/viewer-config\.js"><\/script>/);
   const configScript = await fetch(`${address}/api/viewer-config.js`, { headers: auth });
   assert.equal(configScript.status, 200);
@@ -92,7 +97,8 @@ try {
   assert.equal(sqliteExport.partial, true);
   assert.equal(sqliteExport.events.length, 1);
   assert.equal(sqliteExport.events[0].eventId, event.eventId);
-  assert.deepEqual(sqliteExport.events[0].breadcrumbs, event.breadcrumbs);
+  const sharedBreadcrumbs = event.breadcrumbs.map(({ occurredAt, category, message }) => ({ occurredAt, category, message }));
+  assert.deepEqual(sqliteExport.events[0].breadcrumbs, sharedBreadcrumbs);
   assert.equal(await sqliteHash(), beforeExport, 'Read-only export must not change the source database.');
   await start('sqlite');
   const persisted = await (await fetch(`${address}/api/events?project=my-web`, { headers: auth })).json();
@@ -123,7 +129,7 @@ try {
   assert.equal(imported.partial, true);
   assert.equal(imported.events.length, 1);
   assert.equal(imported.events[0].eventId, event.eventId);
-  assert.deepEqual(imported.events[0].breadcrumbs, event.breadcrumbs);
+  assert.deepEqual(imported.events[0].breadcrumbs, sharedBreadcrumbs);
   await mkdir('output/micro-server-smoke', { recursive: true });
   await copyFile(destination, 'output/micro-server-smoke/events.json');
   console.log('Built-server smoke PASS: authenticated viewer, credentialless CORS ingest, SQLite read-only export/hash/restart, JSONL-only storage, viewer-compatible export.');

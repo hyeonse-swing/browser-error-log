@@ -96,3 +96,5 @@ Infrastructure is not included. Hosting, servers, databases, storage, bandwidth,
 This package ships a compact `ai/llms.txt` and `ai/manifest.json` pointer to avoid duplicating the skill files across packages. The full portable skill (`ai/skills/browser-error-log/`) and `ai/docs/ai.md` are installed via its direct dependency `@ihyeon/browser-error-log` (copy `node_modules/@ihyeon/browser-error-log/ai/skills/browser-error-log` into your project's `.agents/skills/`). The installed declarations remain the API authority.
 
 The [0.2.13 preset performance report](https://github.com/hyeonse-swing/browser-error-log/blob/main/docs/preset-performance-2026-11-17.ko.md) and [benchmark raw data](https://github.com/hyeonse-swing/browser-error-log/tree/main/docs/benchmarks/2026-11-17-presets) live in the GitHub repository rather than inside npm tarballs. These files add no agent runtime or model calls.
+
+The adapter masks local machine paths in the component stack before passing it to the SDK. Set `captureComponentStack={false}` on `ErrorBoundary` to omit it. The browser SDK collection settings also apply to React errors.

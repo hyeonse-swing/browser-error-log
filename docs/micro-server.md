@@ -102,3 +102,9 @@ Infrastructure is not included. Hosting, servers, databases, storage, bandwidth,
 | `MICRO_REQUESTS_PER_MINUTE` | `120` | Process-wide request limit |
 
 Ingest accepts at most 64 KiB and 100 events per request. In SQLite mode, a batch also cannot exceed `MICRO_MAX_EVENTS`. Excess request size or batch capacity returns `413`, rate limits return `429`, and storage failure returns `503`. The SDK's bounded retries can still end in data loss. `npm run check:micro` builds and tests SQLite persistence, read authentication, JSONL logging, and export. Test HTTPS, backups, restore, and operational load in the actual deployment.
+
+### Redaction and retention
+
+The collector applies redaction before storing v1 records and again when reading old SQLite rows. The export command and viewer downloads share minimized JSON by default. They keep event references and sanitized generated locations for offline source maps. They omit user-agents, arbitrary context, breadcrumb data, stack prose, and local file paths. To export the redacted diagnostic fields for private use, add `--include-diagnostics` to `export.mjs`. Check the file before sharing.
+
+New data directories and event files use owner-only permissions on POSIX systems. Restrict access to existing directories, files and backups through your host or volume settings. Old SQLite and JSONL files can contain earlier records. Stop the collector before retiring the old store, and apply the same removal policy to backups and downloaded copies. JSONL uses file rotation. SQLite deletes records by its configured receipt-time retention and event count. Browser queues are opt-in and same-origin scripts can access them. Destroying the originating client removes its pending entries. For a retired installation, clear that site’s Browser Error Log queue keys from localStorage.
