@@ -449,7 +449,7 @@ const msgId = errorLog.captureMessage('Fallback payment method used');
 
 - **Included**: `init`, global `error` and `unhandledrejection` capture, `captureException`, `captureExceptionWithReference`, `captureMessage`, `flush`, `flushWithResult`, `getStats`, `getDeliveryStatus`, `destroy`, `formatEventReference`, `context`/`getContext`, `beforeSend`, `sanitizeUrl`, `sampleRate`, `maxBatchSize`, `maxQueueSize`, `flushIntervalMs`, `transportTimeoutMs`, `pauseWhileOffline`, `headers`, `Retry-After` handling, and `visibilitychange`/`pagehide` `sendBeacon` delivery (skipped when custom `headers` are configured).
 - **Omitted**: `persistentQueue` (`localStorage`), breadcrumbs (`addBreadcrumb`, `beforeBreadcrumb`, navigation/network breadcrumbs), automatic `fetch`/`XHR`/`console.error`/resource-error instrumentation, `Error.cause` traversal, React 18 dev render-replay stack inspection, `preset`, `ignoreMessages`, `dedupeIntervalMs`, `maxEventsPerMinute`, and `getDiagnostics`.
-- **Size & React compatibility**: Enforced under an 8 KiB ESM gzip budget (measured ~6.3 KiB gzip vs ~14.0 KiB gzip for the full entrypoint). Works directly with `ErrorBoundary` from `@ihyeon/browser-error-log-react` (`"sideEffects": false` keeps omitted full-SDK features tree-shaken out).
+- **Size & React compatibility**: Enforced under an 8 KiB ESM gzip budget (measured ~7.7 KiB gzip vs ~16.0 KiB gzip for the full entrypoint). Works directly with `ErrorBoundary` from `@ihyeon/browser-error-log-react` (`"sideEffects": false` keeps omitted full-SDK features tree-shaken out).
 
 ## Compatibility
 

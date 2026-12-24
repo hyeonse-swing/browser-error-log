@@ -449,7 +449,7 @@ const msgId = errorLog.captureMessage('Fallback payment method used');
 
 - **포함 기능**: `init`, 전역 `error`·`unhandledrejection` 수집, `captureException`, `captureExceptionWithReference`, `captureMessage`, `flush`, `flushWithResult`, `getStats`, `getDeliveryStatus`, `destroy`, `formatEventReference`, `context`/`getContext`, `beforeSend`, `sanitizeUrl`, `sampleRate`, `maxBatchSize`, `maxQueueSize`, `flushIntervalMs`, `transportTimeoutMs`, `pauseWhileOffline`, `headers`, `Retry-After` 처리, `visibilitychange`/`pagehide` `sendBeacon` 전송(사용자 지정 `headers` 사용 시 생략).
 - **제외 기능**: `persistentQueue`(`localStorage`), breadcrumb(`addBreadcrumb`, `beforeBreadcrumb`, 내비게이션/네트워크 breadcrumb), 자동 `fetch`/`XHR`/`console.error`/리소스 오류 계측, `Error.cause` 추적, React 18 개발 모드 렌더 재실행 스택 검사, `preset`, `ignoreMessages`, `dedupeIntervalMs`, `maxEventsPerMinute`, `getDiagnostics`.
-- **크기 및 React 호환성**: ESM gzip 8 KiB 예산 안에서 빌드합니다(측정값 약 6.3 KiB gzip, 전체 진입점 약 14.0 KiB gzip). `@ihyeon/browser-error-log-react`의 `ErrorBoundary`와 그대로 함께 동작하며 `"sideEffects": false`로 전체 SDK의 미사용 기능이 트리 셰이킹됩니다.
+- **크기 및 React 호환성**: ESM gzip 8 KiB 예산 안에서 빌드합니다(측정값 약 7.7 KiB gzip, 전체 진입점 약 16.0 KiB gzip). `@ihyeon/browser-error-log-react`의 `ErrorBoundary`와 그대로 함께 동작하며 `"sideEffects": false`로 전체 SDK의 미사용 기능이 트리 셰이킹됩니다.
 
 ## 호환성
 
