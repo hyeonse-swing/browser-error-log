@@ -4,7 +4,7 @@ import {
   DESTROYED, HttpDeliveryError, MAX_BATCH_BYTES, MAX_BATCH_EVENTS, MAX_BEACON_BYTES,
   MAX_BEACON_EVENTS, MAX_TIMER_DELAY_MS, RETRY_DELAYS_MS, RUNTIMES,
   ContextResolutionError, UrlSanitizationError, absoluteUrl, boundedNumber, byteLength,
-  captureFlag, cleanContext as cleanContextShared, cleanText as cleanTextShared,
+  captureFlag, cleanEnvironment, cleanContext as cleanContextShared, cleanText as cleanTextShared,
   cleanUrl as cleanUrlShared, currentHref, currentOrigin, errorFields, isAbort,
   isGlobalErrorTarget, newId, now, read, retryAfterMilliseconds, runtimeFetch, runtimeHost,
   safeString, trim,
@@ -268,7 +268,7 @@ class Client implements BrowserErrorLogFlushClient {
     if (!options.transport && !options.endpoint) throw new Error('endpoint or transport is required');
     this.endpoint = options.endpoint ? this.absoluteUrl(options.endpoint) : undefined;
     if (options.persistentQueue) {
-      const environment = this.cleanText(options.environment ?? 'development', 80);
+      const environment = cleanEnvironment(options.environment, options.sanitizeUrl);
       this.savedQueue = createSavedQueue(options.persistentQueue, this.maxQueueSize,
         this.cleanText(options.project, 80), environment.trim() ? environment : 'development', this.endpoint, Boolean(options.transport), event => {
           const clean = redactEventRecord(event);
@@ -962,7 +962,7 @@ class Client implements BrowserErrorLogFlushClient {
       }
     }
     const network = this.cleanNetwork(extra.network);
-    const environment = this.cleanText(this.options.environment ?? 'development', 80);
+    const environment = cleanEnvironment(this.options.environment, this.options.sanitizeUrl);
     const release = this.cleanText(this.options.release ?? 'unknown', 120);
     return {
       schemaVersion: 1,

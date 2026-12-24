@@ -220,6 +220,12 @@ export function cleanText(input: unknown, length: number, sanitizeUrl?: (url: st
   return redactDiagnosticText(safeString(input), length, clean, replaceUrls);
 }
 
+// Preserve exact environment routing when three groups of a UUID resemble a phone number.
+export function cleanEnvironment(input: unknown, sanitizeUrl?: (url: string) => string): string {
+  if (typeof input === 'string' && /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(input)) return input;
+  return cleanText(input ?? 'development', 80, sanitizeUrl);
+}
+
 export function cleanContext(input: unknown, sanitizeUrl?: (url: string) => string,
   allowlist?: ReadonlySet<string>): ErrorEventRecord['context'] {
   if (!input || typeof input !== 'object') return undefined;

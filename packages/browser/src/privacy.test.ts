@@ -7,6 +7,20 @@ const initialLocation = window.location.href;
 afterEach(() => { window.history.replaceState(null, '', initialLocation); });
 
 describe.each([['standard', initStandard], ['lite', initLite]] as const)('%s privacy', (_name, init) => {
+  it('keeps UUID environment routing while still masking phone numbers', async () => {
+    const environment = '6b4ba191-1234-4321-8976-ffeeddccbbaa';
+    const received: ErrorEventRecord[] = [];
+    const client = init({ project: 'web', environment, transport: batch => { received.push(...batch.events); } });
+    try {
+      client.captureException(new Error('Contact 1234-4321-8976'));
+      await client.flush();
+      expect(received[0].environment).toBe(environment);
+      expect(received[0].message).not.toContain('1234-4321-8976');
+    } finally {
+      client.destroy();
+    }
+  });
+
   it('redacts path identifiers, personal error text and sensitive context before transport', async () => {
     const received: ErrorEventRecord[] = [];
     window.history.replaceState(null, '', '/members/example-member/orders/248314?auth=example-query#example-fragment');

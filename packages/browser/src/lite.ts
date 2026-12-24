@@ -6,7 +6,7 @@ import {
   DESTROYED, HttpDeliveryError, MAX_BATCH_BYTES, MAX_BATCH_EVENTS, MAX_BEACON_BYTES,
   MAX_BEACON_EVENTS, MAX_TIMER_DELAY_MS, RETRY_DELAYS_MS, RUNTIMES, ContextResolutionError,
   UrlSanitizationError, absoluteUrl, boundedNumber, byteLength, captureFlag, cleanContext,
-  cleanText, cleanUrl, currentHref, currentOrigin, errorFields, isAbort, isGlobalErrorTarget,
+  cleanEnvironment, cleanText, cleanUrl, currentHref, currentOrigin, errorFields, isAbort, isGlobalErrorTarget,
   newId, now, read, retryAfterMilliseconds, runtimeFetch, runtimeHost, safeString, sanitizeHeaders,
   type ActiveBatchState, type BrowserErrorLogClient, type BrowserErrorLogDeliveryStatus,
   type BrowserErrorLogDropReason, type BrowserErrorLogFlushResult, type CaptureExtra,
@@ -348,7 +348,7 @@ class LiteClient implements BrowserErrorLogLiteClient {
         }
       }
     }
-    const environment = cleanText(this.options.environment ?? 'development', 80, sanitize);
+    const environment = cleanEnvironment(this.options.environment, sanitize);
     const release = cleanText(this.options.release ?? 'unknown', 120, sanitize);
     return {
       schemaVersion: 1,
