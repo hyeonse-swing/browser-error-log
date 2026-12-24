@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ErrorEventRecord } from '@ihyeon/browser-error-log-protocol';
 import { init as initStandard } from './index';
 import { init as initLite } from './lite';
@@ -23,6 +23,10 @@ describe.each([['standard', initStandard], ['lite', initLite]] as const)('%s pri
 
   it('redacts path identifiers, personal error text and sensitive context before transport', async () => {
     const received: ErrorEventRecord[] = [];
+    // Random IDs can contain the same digits as the phone and order markers below.
+    vi.spyOn(crypto, 'randomUUID')
+      .mockReturnValueOnce('3b0acdef-6af0-4015-b334-b22290b95bf0')
+      .mockReturnValueOnce('ae1c316b-acfc-4e94-82e7-dac5eecbd800');
     window.history.replaceState(null, '', '/members/example-member/orders/248314?auth=example-query#example-fragment');
     const client = init({
       project: 'web',
