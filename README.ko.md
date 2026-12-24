@@ -71,7 +71,7 @@ await errorLog.flush();
 
 ## 릴리스별 로컬 소스맵
 
-설치 없이 확인하려면 공개 뷰어에서 **JSON 불러오기**로 오류 기록을 여세요. 두 릴리스 예제의 압축을 풀고 `events.json`을 연 다음, **로컬 소스맵**에서 A와 B 각각의 `manifest.json`과 `assets/app.js.map`을 등록하세요. 선택한 파일은 현재 탭에서만 읽습니다. [공개 뷰어](https://hyeonse-swing.github.io/browser-error-log/) · [두 릴리스 예제 ZIP](https://hyeonse-swing.github.io/browser-error-log/source-map-example.zip)
+설치 없이 확인하려면 공개 뷰어에서 **JSON 불러오기**로 오류 기록을 여세요. 두 릴리스 예제의 압축을 풀고 `events.json`을 연 다음, **로컬 소스맵**에서 A와 B 각각의 `manifest.json`과 `assets/app.js.map`을 등록하세요. 선택한 파일은 현재 탭에서만 읽습니다. [공개 뷰어](https://logs.hyeonse.dev/) · [두 릴리스 예제 ZIP](https://logs.hyeonse.dev/source-map-example.zip)
 
 앱 SDK에 빌드마다 고유한 `release`를 지정하고, 빌드에 사용한 JS와 일반 v3 `.map`을 보관하세요. 이 저장소의 뷰어에서 원본 위치를 확인할 수 있습니다. 저장소 루트에서 `npm ci` 후 배포한 청크마다 명세 하나를 만듭니다.
 

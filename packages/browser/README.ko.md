@@ -4,6 +4,8 @@
 
 직접 관리하는 수집기에 연결하는 작은 브라우저 오류 SDK입니다. 자체 백엔드 또는 저장소에 포함된 SQLite·회전 JSONL 파일 기반 Node.js 수집기를 사용할 수 있습니다.
 
+내보낸 JSON 파일을 [공개 뷰어](https://logs.hyeonse.dev/)에서 열거나 [두 릴리스 예제](https://logs.hyeonse.dev/source-map-example.zip)로 사용해 보세요. 뷰어는 JSON과 소스맵을 서버에 올리지 않고 현재 브라우저 탭에서 읽습니다.
+
 ## 사용 이유
 
 - **이벤트 목적지를 직접 선택:** 내장 호스팅 endpoint나 별도 분석 목적지는 없습니다. `endpoint` 또는 사용자 지정 `transport`를 지정합니다.

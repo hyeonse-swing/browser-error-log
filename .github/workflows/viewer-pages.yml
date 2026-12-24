@@ -1,4 +1,4 @@
-name: Deploy archive viewer
+name: Keep former viewer links working
 
 on:
   push:
@@ -9,6 +9,9 @@ on:
       - 'examples/source-maps/**'
       - 'scripts/prepare-source-map.mjs'
       - 'vite.config.ts'
+      - 'vercel.json'
+      - 'scripts/build-archive-viewer.sh'
+      - 'scripts/check-archive-viewer.mjs'
       - 'package*.json'
       - '.nvmrc'
       - '.github/workflows/viewer-pages.yml'
@@ -37,17 +40,15 @@ jobs:
           node-version-file: '.nvmrc'
           package-manager-cache: false
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: npm run typecheck && npm test
-      - run: npm run build:sdk
-      - run: npx --no-install vite build --mode archive --base /browser-error-log/
-      - name: Include synthetic two-release example
+      - run: bash scripts/build-archive-viewer.sh
+      - name: Check the new destination before switching the former address
         run: |
-          node examples/source-maps/build-fixture.mjs --output-dir "$RUNNER_TEMP/source-map-example"
-          cd "$RUNNER_TEMP/source-map-example"
-          zip "$GITHUB_WORKSPACE/dist/viewer-static/source-map-example.zip" events.json A/manifest.json A/assets/app.js.map B/manifest.json B/assets/app.js.map
+          node scripts/check-archive-viewer.mjs
+          mkdir -p dist/legacy
+          cp apps/viewer/legacy/index.html dist/viewer-static/{history-example.json,source-map-example.zip} dist/legacy/
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
-          path: dist/viewer-static
+          path: dist/legacy
   deploy:
     needs: build
     runs-on: ubuntu-latest
@@ -59,6 +60,6 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - name: Publish viewer
+      - name: Publish redirect and examples
         id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

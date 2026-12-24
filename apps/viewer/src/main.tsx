@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import './styles.css';
 
-// GitHub Pages cannot set frame-ancestors on the archive document.
+// Keep local file controls out of frames even on mirrors without HTTP headers.
 if (import.meta.env.MODE === 'archive' && window.self !== window.top) {
   document.getElementById('root')!.textContent = 'Open the archive viewer in its own tab.';
 } else {

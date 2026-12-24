@@ -71,7 +71,7 @@ See the [repeatable CPU, memory, and payload benchmark (Korean)](docs/preset-per
 
 ## Local source maps by release
 
-Open the hosted viewer and choose **Import JSON** to inspect an archive. To try two releases, unzip the example, open `events.json`, then use **Local source maps** to register each release’s `manifest.json` and `assets/app.js.map`. Files are read in the current tab. [Hosted viewer](https://hyeonse-swing.github.io/browser-error-log/) · [Download the two-release example](https://hyeonse-swing.github.io/browser-error-log/source-map-example.zip)
+Open the hosted viewer and choose **Import JSON** to inspect an archive. To try two releases, unzip the example, open `events.json`, then use **Local source maps** to register each release’s `manifest.json` and `assets/app.js.map`. Files are read in the current tab. [Hosted viewer](https://logs.hyeonse.dev/) · [Download the two-release example](https://logs.hyeonse.dev/source-map-example.zip)
 
 Set a unique SDK `release` for each build. Keep the emitted JavaScript and its regular v3 `.map` file together. The viewer in this repository resolves their original locations. After `npm ci`, run this from the repository root for each deployed chunk:
 

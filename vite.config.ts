@@ -15,7 +15,7 @@ function collectorTarget(value: string | undefined): string | undefined {
 
 const archivePolicy = [
   "default-src 'none'", "script-src 'self'", "style-src 'self'", "img-src 'self' data:",
-  "font-src 'self'", "connect-src 'self'", "base-uri 'none'", "object-src 'none'", "form-action 'none'",
+  "font-src 'self'", "connect-src 'none'", "base-uri 'none'", "object-src 'none'", "form-action 'none'",
 ].join('; ');
 
 const externalCollector = collectorTarget(process.env.ERROR_LOG_COLLECTOR_URL);

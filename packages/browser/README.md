@@ -4,6 +4,8 @@ English | [한국어](https://github.com/hyeonse-swing/browser-error-log/blob/ma
 
 A small browser error SDK for a collector you control. Use your own backend or the repository's self-hosted Node.js collector, which stores events in SQLite or rotating JSONL files. Works standalone; when pairing with other `@ihyeon` QA tools, see the [@ihyeon QA Suite compatibility hub](https://qa.hyeonse.dev/).
 
+Open an exported JSON file in the [archive viewer](https://logs.hyeonse.dev/) or try the [two-release example](https://logs.hyeonse.dev/source-map-example.zip). The viewer reads the JSON and source maps in your browser tab without uploading them.
+
 ## Why use it?
 
 - **Choose where events go.** There is no built-in hosted endpoint or separate analytics destination. Configure `endpoint` or supply your own `transport`.
