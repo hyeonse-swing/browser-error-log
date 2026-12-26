@@ -1,6 +1,6 @@
 {
   "name": "@ihyeon/browser-error-log-protocol",
-  "version": "0.2.50",
+  "version": "0.2.51",
   "description": "Versioned event and query contracts for Browser Error Log collectors and viewers.",
   "keywords": [
     "error-monitoring",
