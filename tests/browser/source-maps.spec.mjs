@@ -108,6 +108,14 @@ test.afterAll(async () => {
   if (scratch) await rm(scratch, { recursive: true, force: true });
 });
 
+// A workspace hoist can silently point the React 18 fixture at the root React 19 install.
+// Assert the versions in the actual browser bundle, including the renderer.
+async function expectReactMajor(page, major) {
+  const versions = await page.evaluate(() => window.reactVersions);
+  const expected = expect.stringMatching(new RegExp('^' + major + '[.]'));
+  expect(versions, 'React and React DOM runtime versions').toEqual([expected, expected]);
+}
+
 for (const [major, resolveDir] of [[18, resolve('tests/fixtures/react18')], [19, process.cwd()]]) {
   for (const mode of ['development', 'production']) {
     test(`React ${major} ${mode} records one boundary error with its lookup reference`, async ({ page }) => {
@@ -115,9 +123,11 @@ for (const [major, resolveDir] of [[18, resolve('tests/fixtures/react18')], [19,
       const source = `
 import React from 'react';
 import { createRoot } from 'react-dom/client';
+import { version as reactDomVersion } from 'react-dom';
 import { init } from '@ihyeon/browser-error-log';
 import { ErrorBoundary } from '@ihyeon/browser-error-log-react';
 
+window.reactVersions = [React.version, reactDomVersion];
 const captured = [];
 const client = init({ project: 'react-fixture', transport: batch => { captured.push(...batch.events); } });
 const failure = new Error('Synthetic render failure');
@@ -134,6 +144,7 @@ window.captured = async () => { await client.flush(); return captured; };
       });
       await writeFile(join(publicDir, 'boundary.html'), '<!doctype html><main></main><script src="/boundary.js"></script>');
       await page.goto(origin + '/boundary.html');
+      await expectReactMajor(page, major);
       const reference = page.getByRole('textbox', { name: 'Error reference' });
       await expect(reference).toBeVisible();
       const events = (await page.evaluate(() => window.captured())).filter(event => event.message === 'Synthetic render failure');
@@ -150,9 +161,11 @@ test('React 18 development keeps one event per failed render and captures indepe
   const source = `
 import React from 'react';
 import { createRoot } from 'react-dom/client';
+import { version as reactDomVersion } from 'react-dom';
 import { init } from '@ihyeon/browser-error-log';
 import { ErrorBoundary } from '@ihyeon/browser-error-log-react';
 
+window.reactVersions = [React.version, reactDomVersion];
 const captured = [];
 const client = init({
   project: 'react-fixture',
@@ -188,6 +201,7 @@ window.captured = async () => { await client.flush(); return captured; };
 
   for (const search of ['', '?no-stack']) {
     await page.goto(origin + '/replay-boundary.html' + search);
+    await expectReactMajor(page, 18);
     const references = page.getByRole('textbox', { name: 'Error reference' });
     await expect(references).toHaveCount(2);
     const ids = await references.evaluateAll(inputs => inputs.map(input => JSON.parse(input.value).eventId));
