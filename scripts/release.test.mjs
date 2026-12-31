@@ -280,6 +280,52 @@ test('only an actual 404 means an exact npm version is absent', async () => {
     /lookup failed/);
 });
 
+test('public registry metadata rejects personal publish paths without exposing the value', async () => {
+  const name = '@ihyeon/browser-error-log';
+  const macHome = ['', 'Users', 'Fixture User', 'Documents', 'private.tgz'].join('/');
+  const linuxHome = ['', 'home', 'fixture', 'private.tgz'].join('/');
+  const windowsHome = ['C:', 'Users', 'fixture', 'Downloads', 'private.tgz'].join('\\');
+  const cases = [
+    ['_resolved', macHome],
+    ['_where', linuxHome],
+    ['_from', `${name}@file://localhost${encodeURI(macHome)}`],
+    ['_resolved', `file:///${windowsHome.replaceAll('\\', '/')}`],
+    ['_resolved', windowsHome],
+    ['dist.tarball', `file:${encodeURIComponent(linuxHome)}`],
+    ['_resolved', ['', 'home', 'runner', 'private.tgz'].join('/')],
+  ];
+  for (const [field, value] of cases) {
+    const data = metadata(name);
+    if (field === 'dist.tarball') data.dist.tarball = value;
+    else data[field] = value;
+    await assert.rejects(lookupExactVersion(name, '0.1.3', async () => response(200, data)), {
+      message: `npm registry metadata contains a private publish path in ${field} for ${name}@0.1.3`,
+    });
+  }
+});
+
+test('public registry metadata accepts GitHub-hosted workspace paths and registry URLs', async () => {
+  const name = '@ihyeon/browser-error-log';
+  const runnerWork = ['', 'home', 'runner', 'work', 'browser-error-log', 'browser-error-log', 'output'].join('/');
+  const data = {
+    ...metadata(name),
+    _resolved: `${runnerWork}/browser-error-log.tgz`,
+    _where: runnerWork,
+    _from: `file:${runnerWork}/browser-error-log.tgz`,
+  };
+  data.dist.tarball = 'https://registry.npmjs.org/@ihyeon/browser-error-log/-/browser-error-log-0.1.3.tgz';
+  assert.equal(await lookupExactVersion(name, '0.1.3', async () => response(200, data)), data);
+});
+
+test('invalid public registry JSON is reported without echoing the response', async () => {
+  const name = '@ihyeon/browser-error-log';
+  await assert.rejects(lookupExactVersion(name, '0.1.3', async () => ({
+    status: 200,
+    ok: true,
+    json: async () => { throw new SyntaxError('contains private response text'); },
+  })), error => error.message === `npm registry returned invalid metadata for ${name}@0.1.3` && !('cause' in error));
+});
+
 test('partial release resumes exact missing package; integrity mismatch fails before publishing', async () => {
   const partial = await releaseRegistryState(manifest, async url => {
     const name = decodeURIComponent(new URL(url).pathname.split('/')[1]);

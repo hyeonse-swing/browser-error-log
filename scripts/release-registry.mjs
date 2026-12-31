@@ -2,6 +2,37 @@ import { REGISTRY, manifestPackageNames } from './release-common.mjs';
 
 const sleep = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
 
+function containsPersonalPublishPath(value) {
+  if (typeof value !== 'string') return false;
+  let path = value.trim();
+  try {
+    path = decodeURIComponent(path);
+  } catch {
+    // An unescaped percent character can be part of a plain filesystem path.
+  }
+  path = path.replace(/^(?:@[^/]+\/)?[^@/]+@(?=file:)/i, '')
+    .replace(/^file:(?:\/\/localhost)?/i, '')
+    .replaceAll('\\', '/')
+    .replace(/^\/+(?=[a-z]:\/)/i, '')
+    .replace(/^\/+/, '/');
+  // npm records the CI tarball path even for a clean GitHub-hosted publish.
+  if (/^\/(?:home|Users)\/runner\/work(?:\/|$)/i.test(path)) return false;
+  return /^(?:\/(?:Users|(?:usr\/)?home)\/[^/]+|[a-z]:\/Users\/[^/]+|\/private\/var\/folders)(?:\/|$)/i.test(path);
+}
+
+function assertRegistryPrivacy(metadata, name, version) {
+  for (const [field, value] of [
+    ['_resolved', metadata._resolved],
+    ['_where', metadata._where],
+    ['_from', metadata._from],
+    ['dist.tarball', metadata.dist.tarball],
+  ]) {
+    if (containsPersonalPublishPath(value)) {
+      throw new Error(`npm registry metadata contains a private publish path in ${field} for ${name}@${version}`);
+    }
+  }
+}
+
 export async function lookupExactVersion(name, version, fetchImpl = fetch) {
   const url = `${REGISTRY}${encodeURIComponent(name)}/${encodeURIComponent(version)}`;
   let response;
@@ -12,10 +43,17 @@ export async function lookupExactVersion(name, version, fetchImpl = fetch) {
   }
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`npm registry returned HTTP ${response.status} for ${name}@${version}`);
-  const metadata = await response.json();
-  if (metadata.name !== name || metadata.version !== version || typeof metadata.dist?.integrity !== 'string') {
-    throw new Error(`npm registry returned invalid metadata for ${name}@${version}`);
+  const invalidMetadata = () => new Error(`npm registry returned invalid metadata for ${name}@${version}`);
+  let metadata;
+  try {
+    metadata = await response.json();
+  } catch {
+    throw invalidMetadata();
   }
+  if (metadata?.name !== name || metadata.version !== version || typeof metadata.dist?.integrity !== 'string') {
+    throw invalidMetadata();
+  }
+  assertRegistryPrivacy(metadata, name, version);
   return metadata;
 }
 
