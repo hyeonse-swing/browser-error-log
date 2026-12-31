@@ -12,7 +12,7 @@ npm install @ihyeon/browser-error-log-protocol
 
 공개된 버전과 잠금 파일의 무결성 값을 대조하려면 `npm view @ihyeon/browser-error-log-protocol@latest version dist.integrity`를 실행하세요. 버전을 고정했다면 `latest` 자리에 설치한 버전을 넣으세요.
 
-게시 패키지 대신 로컬 소스 tarball을 사용하려면 Node.js 24에서 `npm ci`, `npm run check:package`를 실행하고 `output/packages/ihyeon-browser-error-log-protocol-0.2.53.tgz`를 절대 경로로 설치합니다. [SDK 가이드](https://github.com/hyeonse-swing/browser-error-log/blob/main/docs/ko/personal-sdk.md)를 참고하세요.
+게시 패키지 대신 로컬 소스 tarball을 사용하려면 Node.js 24에서 `npm ci`, `npm run check:package`를 실행하고 `output/packages/ihyeon-browser-error-log-protocol-0.2.54.tgz`를 절대 경로로 설치합니다. [SDK 가이드](https://github.com/hyeonse-swing/browser-error-log/blob/main/docs/ko/personal-sdk.md)를 참고하세요.
 
 ## 이벤트·조회 계약
 
