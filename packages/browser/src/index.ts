@@ -970,7 +970,7 @@ class Client implements BrowserErrorLogFlushClient {
       project: this.cleanText(this.options.project, 80),
       environment: environment.trim() ? environment : 'development',
       release: release.trim() ? release : 'unknown',
-      sdkVersion: '0.2.52',
+      sdkVersion: '0.2.53',
       occurredAt: new Date().toISOString(),
       viewId: this.viewId,
       sequence: ++this.sequence,
