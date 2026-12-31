@@ -10,6 +10,8 @@ Install directly when implementing your own collector or viewer; `@ihyeon/browse
 npm install @ihyeon/browser-error-log-protocol
 ```
 
+To check the published version and compare the integrity value with your lockfile, run `npm view @ihyeon/browser-error-log-protocol@latest version dist.integrity`. For a pinned install, replace `latest` with the exact version.
+
 For local source-checkout development, use Node.js 24, `npm ci`, and `npm run check:package`, then install `output/packages/ihyeon-browser-error-log-protocol-0.2.52.tgz` by absolute path. See the [SDK guide](https://github.com/hyeonse-swing/browser-error-log/blob/main/docs/personal-sdk.md).
 
 ## Event and query contracts
